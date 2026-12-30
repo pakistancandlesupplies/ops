@@ -44,6 +44,7 @@ const urgentFirst = (a, b) => (b.urgent - a.urgent) || ts(a.created_at) - ts(b.c
 const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); else if (d.length === 10 && d.startsWith('3')) d = '92' + d; return d; };
 const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards Courier se rawana ho gaya hai.\nTracking number: ${o.tracking}\nTrack: ${TRACK_URL}\n\nPakistan Candle Supplies`;
 
+let alerts = [];
 let me = null, orders = [], cash = [], tasks = [], rlog = [], files = [], pays = [], cp = [], cd = {};
 let flashId = 0, wzone = 'all', tab = 'workshop', wtab = 'all', wsrc = 'all', f = { ch: 'all', st: 'all', rt: 'all', q: '' };
 let ksub = 'orders', lsub = 'orders', hstep = 'work', msub = 'all';
@@ -80,7 +81,7 @@ async function enter() {
   await load();
   const re = () => { clearTimeout(enter.t); enter.t = setTimeout(load, 500); };
   const ch = sb.channel('live');
-  ['orders', 'rider_cash', 'attendance', 'petty_cash', 'rider_tasks', 'rider_log', 'print_files'].forEach(t => ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, re));
+  ['orders', 'rider_cash', 'attendance', 'petty_cash', 'rider_tasks', 'rider_log', 'print_files', 'order_alerts'].forEach(t => ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, re));
   ch.subscribe();
   setInterval(render, 60000);
   // phone: live link drops when the app is in the background — reload when it comes back, and every 2 minutes
@@ -118,11 +119,14 @@ async function load() {
     q.cd = sb.rpc('rider_cash_day', { p_day: day });
   }
   if (me.role !== 'rider') q.pf = sb.from('print_files').select('*').or(`done.eq.false,created_at.gte.${new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 19)}Z`).order('created_at', { ascending: false });
-  if (isAdmin()) { q.py = sb.from('courier_payments').select('*').order('created_at', { ascending: false }); q.rd = sb.rpc('rider_days', { p_days: 14 }); }
+  if (isAdmin()) { q.py = sb.from('courier_payments').select('*').order('created_at', { ascending: false }); q.rd = sb.rpc('rider_days', { p_days: 14 }); q.al = sb.from('order_alerts').select('*').eq('status', 'pending').order('created_at'); }
   const keys = Object.keys(q), res = await Promise.all(Object.values(q));
   const r = Object.fromEntries(keys.map((k, i) => [k, res[i].data]));
   people = r.pp || []; att = r.aa || []; petty = r.pc || []; tasks = r.tk || [];
   rlog = r.rl || []; cash = r.rc || []; cd = r.cd || {}; files = r.pf || []; pays = r.py || []; rdays = r.rd || []; holdR = r.hr || [];
+  const prevA = alerts.length; alerts = r.al || [];
+  if (alerts.length > prevA && prevA >= 0 && load.done) toast(`⚠ Return customer order held: ${alerts[alerts.length - 1].code}`);
+  load.done = true;
   render();
 }
 
@@ -705,7 +709,9 @@ function render() {
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
   document.body.classList.toggle('wide', sec === 'orders' || sec === 'parcels' || sec === 'timeline' || sec === 'photos');
-  $('app').innerHTML = nav + body;
+  const alertBar = isAdmin() && alerts.length ? `<div class="ralert"><b>⚠ Return customer — order held, not in the app yet</b>${alerts.map(a => `<div class="ra-row"><div><b>${esc(a.code)}</b> · ${esc(a.customer || '')} · ${esc(a.city || '')}${a.phone ? ' · ' + esc(a.phone) : ''} · ${a.cod ? 'COD' : 'Online'} ${rs(a.amount)}<div class="meta">${esc((a.items || '').replace(/\n/g, ' · '))}</div><div class="ra-why">Matches: ${esc(a.reason || '')}</div></div>
+    <div class="ra-a"><button class="btn sky sm" data-aladd="${a.id}">Customer said yes · Add to app</button><button class="btn ghost sm" data-alno="${a.id}">Don't add</button></div></div>`).join('')}</div>` : '';
+  $('app').innerHTML = nav + alertBar + body;
   document.querySelectorAll('.pick').forEach(c => { const k = (c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t); if (k in checked) c.checked = checked[k]; });
   if (qid && $(qid)) { $(qid).focus(); $(qid).setSelectionRange(q, q); }
   hydrate($('app'));
@@ -1069,6 +1075,7 @@ document.addEventListener('click', async e => {
     <div class="acts"><button class="btn sky" data-savepx="${o.id}">Save</button>${back}</div>`); }
   else if (d.savepx) { const tk = $('pxt').value.trim(); t.disabled = true;
     if (!await rpc('postex_handed', { p_order: Number(d.savepx), p_tracking: tk }, 'Handed to PostEx')) t.disabled = false; }
+  else if (d.aladd || d.alno) { t.disabled = true; const ok = await sb.rpc('alert_decide', { p_id: Number(d.aladd || d.alno), p_add: !!d.aladd }); if (ok.error) toast(ok.error.message); else { toast(d.aladd ? 'Order added to the app' : 'Order not added'); load(); } }
   else if (d.undo) { $('toast').classList.remove('on'); await rpc('undo_step', { p_order: Number(d.undo) }, 'Step undone'); }
   else if (d.do) await rpc('move_order', { p_order: Number(d.id), p_stage: d.do, p_note: d.note || null }, 'Updated');
   else if (d.allprinted) { t.disabled = true; let n = 0; for (const id of d.allprinted.split(',')) { const { error } = await sb.rpc('move_order', { p_order: Number(id), p_stage: 'printed', p_note: 'Order slip printed', p_photo: null, p_collected: null, p_pay: null }); if (!error) n++; } toast(`${n} orders marked printed`); await load(); }
