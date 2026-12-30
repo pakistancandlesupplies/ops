@@ -541,3 +541,4 @@ img.thumb,video.thumb{cursor:zoom-in}
 .tlm .hh:first-child{margin-top:0}
 .pthumb.up{opacity:.6}.pthumb em{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-style:normal;background:#0009;color:#fff;text-align:center}
 .pthumb{position:relative}
+.tile.outt{background:#f0fdf4;border-color:#bbf7d0}.tile.outt small{color:#15803d}.tile.outt.on{border-color:#15803d}

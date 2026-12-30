@@ -390,14 +390,20 @@ function renderPacking(admin = false) {
   const stepOf = o => o.blocked ? 'hold' : ONEXT(o) === 2 && o.stock_status === 'short' ? 'wait' : ({ 1: 'print', 2: 'stock', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship' })[ONEXT(o)];
   const gone = orders.filter(o => ['dispatched', 'delivered'].includes(o.stage) && today(o.stage_at));
   const lf = files.filter(x => !x.done);
-  const TL = [['all', 'All work'], ['print', 'Print'], ['stock', 'Stock check'], ['wait', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo / video'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['hold', 'On hold']];
+  const TL = [['all', 'All work'], ['print', 'Print'], ['stock', 'Stock check'], ['wait', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo / video'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['hold', 'On hold'], ['route', 'In route'], ['done', 'Delivered']];
   if (!TL.some(t => t[0] === wtab)) wtab = 'all';
-  const cnt = k => k === 'all' ? open_.length : open_.filter(o => stepOf(o) === k).length;
+  // orders that have left the workshop: all in route, and delivered in the last 7 days
+  const wk = Date.now() - 7 * 864e5;
+  const outR = orders.filter(o => o.stage === 'dispatched' && inZone(o, wzone)), outD = orders.filter(o => o.stage === 'delivered' && ts(o.stage_at) >= wk && inZone(o, wzone));
+  const cnt = k => k === 'all' ? open_.length : k === 'route' ? outR.length : k === 'done' ? outD.length : open_.filter(o => stepOf(o) === k).length;
   const order = { print: 1, stock: 2, wait: 3, qci: 4, qcm: 5, pack: 6, label: 7, ship: 8, hold: 9 };
-  const list = open_.filter(o => wtab === 'all' || stepOf(o) === wtab)
-    .sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || ts(a.created_at) - ts(b.created_at));
+  const outTab = wtab === 'route' || wtab === 'done';
+  const list = outTab ? (wtab === 'route' ? outR : outD).slice().sort((a, b) => ts(b.stage_at) - ts(a.stage_at))
+    : open_.filter(o => wtab === 'all' || stepOf(o) === wtab).sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || ts(a.created_at) - ts(b.created_at));
   const B = (label, attr, cls = 'sky') => `<button class="btn ${cls} sm" ${attr}>${label}</button>`;
+  const canUndoOut = o => admin || isAdmin() || o.stage === 'dispatched' || (o.stage === 'delivered' && o.route === 'pickup');
   const act = o => { const k = stepOf(o);
+    if (['dispatched', 'delivered'].includes(o.stage)) return `<span class="meta">${o.stage === 'delivered' ? '✓✓ Delivered' : '✓ In route'} · ${when({ created_at: o.stage_at })}</span>` + (canUndoOut(o) && !o.blocked ? B('↶ Undo', `data-undo="${o.id}"`, 'ghost') : '');
     return k === 'print' ? B('Printed', `data-do="printed" data-note="Order slip printed" data-id="${o.id}"`)
       : k === 'stock' ? B('All there', `data-stockok="${o.id}"`) + B('Short', `data-short="${o.id}"`, 'hotb')
       : k === 'wait' ? B('Item arrived', `data-arrived="${o.id}"`)
@@ -413,7 +419,7 @@ function renderPacking(admin = false) {
   const note = o => o.blocked ? `<div class="wn hot">On hold: ${esc(o.block_reason || '')}</div>` : stepOf(o) === 'wait' ? `<div class="wn hot">Waiting: ${esc(o.wait_note || '')}${o.wait_from ? ' (' + esc(o.wait_from) + ')' : ''}</div>` : o.instructions ? `<div class="wn">Note: ${esc(o.instructions)}</div>` : '';
   return `<div class="wtop"><h2>Work</h2><span class="meta">${open_.length} orders in the workshop · ${gone.length} left today</span>
     ${list.length > 1 && wtab === 'print' ? `<button class="btn ghost sm" style="margin-left:auto" data-allprinted="${list.map(o => o.id).join(',')}">Mark all ${list.length} printed</button>` : ''}</div>
-  <div class="otiles wt">${TL.map(([k, n]) => `<button class="tile${wtab === k ? ' on' : ''}${k === 'hold' || k === 'wait' ? ' warm' : ''}${!cnt(k) && k !== 'all' ? ' zero' : ''}" data-wtab="${k}"><small>${n}</small><b>${cnt(k)}</b></button>`).join('')}</div>
+  <div class="otiles wt">${TL.map(([k, n]) => `<button class="tile${wtab === k ? ' on' : ''}${k === 'hold' || k === 'wait' ? ' warm' : ''}${k === 'route' || k === 'done' ? ' outt' : ''}${!cnt(k) && k !== 'all' ? ' zero' : ''}" data-wtab="${k}"><small>${n}</small><b>${cnt(k)}</b></button>`).join('')}</div>
   ${lf.length ? `<div class="lfbar"><b>Label files to print:</b> ${lf.map(x => `<span class="lf">${esc(x.title)} <a class="btn ghost sm" data-href="${esc(x.path)}" target="_blank" rel="noopener">Open</a> <button class="btn sky sm" data-printed="${x.id}">Printed</button></span>`).join('')}</div>` : ''}
   <div class="zbtns">${ZN.map(([k, n]) => `<button class="zb zb-${k}${wzone === k ? ' on' : ''}" data-wzone="${k}">${n} <b>${allOpen.filter(o => inZone(o, k)).length}</b></button>`).join('')}</div>
   <div class="olegend zl" style="margin:6px 0"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside · COD <i class="z-onl"></i>Outside · Online</div>
@@ -426,7 +432,7 @@ function renderPacking(admin = false) {
     return `<div class="mrow ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}">
       <button class="mr-i" data-open="${o.id}"><span class="mr-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="mr-c">${esc(o.customer)}</span></span>
       <span class="mr-2"><span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span> ${esc(o.city || '')}${o.route ? ' · ' + (RTI[o.route] || RT[o.route]) : ''} · ${nIt(o)} items</span>
-      ${k === 'hold' || k === 'wait' ? '' : `<span class="mr-s ${late(o) ? 'late' : ''}">${esc(sn)}${late(o) ? ' · late' : ''}</span>`}${note(o)}</button>
+      ${k === 'hold' || k === 'wait' || outTab ? '' : `<span class="mr-s ${late(o) ? 'late' : ''}">${esc(sn)}${late(o) ? ' · late' : ''}</span>`}${note(o)}</button>
       <div class="mr-a">${act(o)}</div></div>`; }).join('') || '<div class="empty">Nothing here right now</div>'}</div>`;
 }
 function renderTasksSection() {
@@ -864,7 +870,7 @@ async function detail(o) {
   open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3><p class="meta">Loading history…</p>`);
   const { data: ev } = await sb.from('order_events').select('*').eq('order_id', o.id).order('created_at');
   const a = [];
-  if (['owner', 'manager', 'packing'].includes(me.role) && !o.blocked && !['new', 'cancelled'].includes(o.stage) && (isAdmin() || !['delivered', 'returned'].includes(o.stage))) a.push(`<button class="btn ghost" data-undo="${o.id}">↶ Undo last step</button>`);
+  if (['owner', 'manager', 'packing'].includes(me.role) && !o.blocked && !['new', 'cancelled'].includes(o.stage) && (isAdmin() || !['delivered', 'returned'].includes(o.stage) || (o.stage === 'delivered' && o.route === 'pickup'))) a.push(`<button class="btn ghost" data-undo="${o.id}">↶ Undo last step</button>`);
   if (isAdmin() && (needTk(o) || o.tracking) && (needTk(o) || (o.tracking && ['postex', 'leopards', 'local'].includes(o.route)))) a.push(`<button class="btn ${needTk(o) ? 'sky' : 'ghost'}" data-addtk="${o.id}">${o.tracking ? 'Change tracking' : 'Add tracking'}</button>`);
   if (isAdmin()) {
     if (['new', 'printed', 'packed', 'ready', 'dispatched', 'delivered'].includes(o.stage) && !o.blocked) a.push(`<button class="btn ${o.stage === 'packed' ? 'sky' : 'ghost'}" data-route="${o.id}">${o.route ? 'Change route' : o.stage === 'packed' ? 'Set route' : 'Plan route'}</button>`);
