@@ -1237,7 +1237,7 @@ start();
 
 // ---------- Install as an app ----------
 let installEvt = null;
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstall(); });
 window.addEventListener('appinstalled', () => { installEvt = null; $('installBar')?.remove(); toast('App installed — open it from your home screen'); });
 function showInstall() {
