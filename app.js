@@ -1,0 +1,1250 @@
+// PCS Operations — staff app (raw material department)
+{
+const CFG = window.PCS_CONFIG;
+const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
+
+const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', packing: 'Workshop', rider: 'Rider', courier: 'Leopards' };
+const ST = { new: 'New order', printed: 'Printed', packed: 'Packed', ready: 'Label on', dispatched: 'In transit', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled' };
+const FLOW = ['new', 'printed', 'packed', 'ready', 'dispatched', 'delivered'];
+const CH = { PCS: 'PCS', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez client' };
+const RT = { rider: 'Own rider', local: 'Local courier', rickshaw: 'Rickshaw', postex: 'PostEx', leopards: 'Leopards', pickup: 'Customer pickup', daraz: 'Daraz' };
+const RIDER_RT = ['rider', 'local', 'rickshaw'];
+const SERVICES = ['Economy', 'Overnight', 'Overland', 'Flex Economy', 'Leopard Box'];
+const PLACES = ['Workshop (Saeed)', 'Asif (candle unit)', 'Godown', 'Raheel Bhai ghar (Amynabad)', 'Bank', 'Customer'];
+const WAIT_FROM = ['Godown', 'Asif (candle unit)', 'Purchase', 'Other'];
+const REASONS = ['Out of stock', 'Wrong or incomplete address', 'Customer not answering phone', 'Payment not confirmed', 'Customer cancelled', 'Other reason'];
+const FAIL = ['Customer not available', 'Phone off / not answering', 'Address not found', 'Customer asked for later', 'Customer refused', 'No time left today', 'Other'];
+const EXP = ['Petrol', 'Bike repair / puncture', 'Carton / packing material', 'Item bought for workshop', 'Parking / toll', 'Other'];
+const TK = { delivery: 'Delivery', pickup: 'Pickup', errand: 'Errand (chakkar)', exchange: 'Exchange / return' };
+const PAY = { cash: 'Cash', online: 'Online transfer', cheque: 'Cheque', none: 'No payment' };
+const LOGK = { arrived: 'Reached workshop', start_route: 'Left on route', delivered: 'Delivered', failed: 'Not delivered', handed: 'Handed over', task_done: 'Done', task_failed: 'Not done', end_route: 'Route finished' };
+const LATE = { new: 180, printed: 120, packed: 120, ready: 240 };
+const COD_LIMIT = 30000;
+const TRACK_URL = 'https://leopardscourier.com/leopards-tracking';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ts = v => new Date(v).getTime();
+const ago = v => { const m = Math.round((Date.now() - ts(v)) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.floor(m / 60); return h < 24 ? h + (h > 1 ? ' hrs' : ' hr') + ' ago' : Math.floor(h / 24) + (h >= 48 ? ' days' : ' day') + ' ago'; };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr ' + (m % 60) + ' min'; };
+const clock = v => new Date(v).toLocaleString('en-PK', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const rs = n => 'Rs ' + Number(n || 0).toLocaleString('en-PK');
+const amt = o => Number(o.amount) > 0 ? rs(o.amount) : '<span class="warn">Amount pending</span>';
+const pkDate = v => new Date(v).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+const todayPK = () => pkDate(Date.now());
+const dayLabel = d => d === todayPK() ? 'Today' : new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' });
+const hm = v => v ? new Date(v).toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit' }) : '—';
+const today = v => v && pkDate(v) === todayPK();
+const isAdmin = () => me && (me.role === 'owner' || me.role === 'manager');
+const late = o => LATE[o.stage] && !o.blocked && o.stock_status !== 'short' && (Date.now() - ts(o.stage_at)) / 60000 > LATE[o.stage];
+const hot = o => o.blocked || late(o);
+const find = id => orders.find(o => o.id === Number(id));
+const findT = id => tasks.find(t => t.id === Number(id));
+const urgentFirst = (a, b) => (b.urgent - a.urgent) || ts(a.created_at) - ts(b.created_at);
+const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); else if (d.length === 10 && d.startsWith('3')) d = '92' + d; return d; };
+const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards Courier se rawana ho gaya hai.\nTracking number: ${o.tracking}\nTrack: ${TRACK_URL}\n\nPakistan Candle Supplies`;
+
+let me = null, orders = [], cash = [], tasks = [], rlog = [], files = [], pays = [], cp = [], cd = {};
+let flashId = 0, wzone = 'all', tab = 'workshop', wtab = 'all', wsrc = 'all', f = { ch: 'all', st: 'all', rt: 'all', q: '' };
+let ksub = 'orders', lsub = 'orders', hstep = 'work', msub = 'all';
+let ohide = (() => { try { return localStorage.getItem('ohide') === '1'; } catch { return false; } })(), ohideR = (() => { try { return localStorage.getItem('ohideR') === '1'; } catch { return false; } })(), ozone = 'all', otile = 'all', opage = 0, oper = 50, of = { ch: 'all', rt: 'all', q: '' }, holdR = [];
+let sec = 'parcels', people = [], att = [], petty = [], rday = todayPK(), rview = 'list', rsub = 'sum', rdays = [];
+
+function toast(msg, undoId) { const t = $('toast'); t.innerHTML = esc(msg) + (undoId ? ` <button class="undob" data-undo="${undoId}">↶ Undo</button>` : ''); t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), undoId ? 10000 : 3500); }
+
+// ---------- Auth ----------
+async function start() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) await enter(); else showLogin();
+}
+function showLogin() { $('shell').hidden = true; $('login').hidden = false; }
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const u = $('lu').value.trim().toLowerCase(), p = $('lp').value;
+  $('lerr').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: `${u}@${CFG.loginDomain}`, password: p });
+  if (error) { $('lerr').textContent = 'Wrong username or password.'; return; }
+  await enter();
+});
+$('logout').addEventListener('click', async () => { await sb.auth.signOut(); me = null; showLogin(); });
+$('refresh').addEventListener('click', () => load());
+
+async function enter() {
+  const { data: u } = await sb.auth.getUser();
+  const { data, error } = await sb.from('profiles').select('*').eq('id', u.user.id).single();
+  if (error || !data || !data.active) { await sb.auth.signOut(); showLogin(); $('lerr').textContent = 'This account is not active.'; return; }
+  me = data;
+  if (me.role === 'manager') sec = 'orders';
+  $('login').hidden = true; $('shell').hidden = false;
+  $('whoName').textContent = me.display_name; $('whoRole').textContent = ROLE_LABEL[me.role] || me.role;
+  await load();
+  const re = () => { clearTimeout(enter.t); enter.t = setTimeout(load, 500); };
+  const ch = sb.channel('live');
+  ['orders', 'rider_cash', 'attendance', 'petty_cash', 'rider_tasks', 'rider_log', 'print_files'].forEach(t => ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, re));
+  ch.subscribe();
+  setInterval(render, 60000);
+  // phone: live link drops when the app is in the background — reload when it comes back, and every 2 minutes
+  let lastLoad = Date.now();
+  const myV = (document.querySelector('script[src*="app.js"]')?.src.match(/v=([\w]+)/) || [])[1];
+  const newVer = async () => { try { const h = await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text(); const v = (h.match(/app\.js\?v=([\w]+)/) || [])[1];
+    if (myV && v && v !== myV && !sheet.classList.contains('on')) { location.reload(); return true; } } catch (_) {} return false; };
+  const fresh = async () => { if (document.visibilityState === 'visible' && Date.now() - lastLoad > 15000) { lastLoad = Date.now(); if (!(await newVer())) load(); } };
+  document.addEventListener('visibilitychange', fresh); window.addEventListener('focus', fresh); window.addEventListener('online', fresh);
+  setInterval(() => { if (document.visibilityState === 'visible') { lastLoad = Date.now(); load(); } }, 120000);
+}
+
+async function load() {
+  if (me.role === 'courier') {
+    const { data, error } = await sb.rpc('courier_parcels');
+    if (error) return toast('Could not load parcels. Check internet.');
+    cp = data || []; return render();
+  }
+  const { data, error } = await sb.from('orders').select('*').order('created_at', { ascending: false }).limit(500);
+  if (error) { toast('Could not load orders. Check internet.'); return; }
+  orders = data;
+  const day = isAdmin() ? rday : todayPK();
+  const s = new Date(day + 'T00:00:00+05:00'), e = new Date(s.getTime() + 864e5);
+  const recent = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 19) + 'Z';
+  const q = {
+    pp: sb.from('people').select('*').eq('active', true).order('sort'),
+    aa: sb.from('attendance').select('*').gte('day', todayPK().slice(0, 8) + '01'),
+    pc: sb.from('petty_cash').select('*').order('created_at', { ascending: false }).limit(1000),
+    hr: sb.from('hold_reasons').select('*').eq('active', true).order('sort').order('label'),
+    tk: sb.from('rider_tasks').select('*').or(`status.in.(open,onroute),done_at.gte.${recent}`).order('created_at', { ascending: false }).limit(300)
+  };
+  if (me.role !== 'packing') {
+    q.rl = sb.from('rider_log').select('*').eq('day', day).order('created_at');
+    q.rc = sb.from('rider_cash').select('*').gte('created_at', s.toISOString()).lt('created_at', e.toISOString()).order('created_at', { ascending: false });
+    q.cd = sb.rpc('rider_cash_day', { p_day: day });
+  }
+  if (me.role !== 'rider') q.pf = sb.from('print_files').select('*').or(`done.eq.false,created_at.gte.${new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 19)}Z`).order('created_at', { ascending: false });
+  if (isAdmin()) { q.py = sb.from('courier_payments').select('*').order('created_at', { ascending: false }); q.rd = sb.rpc('rider_days', { p_days: 14 }); }
+  const keys = Object.keys(q), res = await Promise.all(Object.values(q));
+  const r = Object.fromEntries(keys.map((k, i) => [k, res[i].data]));
+  people = r.pp || []; att = r.aa || []; petty = r.pc || []; tasks = r.tk || [];
+  rlog = r.rl || []; cash = r.rc || []; cd = r.cd || {}; files = r.pf || []; pays = r.py || []; rdays = r.rd || []; holdR = r.hr || [];
+  render();
+}
+
+async function rpc(fn, args, okMsg) {
+  document.body.classList.add('busy');
+  const { data, error } = await sb.rpc(fn, args);
+  document.body.classList.remove('busy');
+  if (error) { toast(error.message); return false; }
+  const stepFns = ['move_order', 'stock_check', 'item_arrived', 'qc_items', 'qc_media', 'qc_skip', 'pack_done', 'slip_done', 'postex_handed', 'courier_book'];
+  if (okMsg) toast(okMsg, stepFns.includes(fn) && args?.p_order ? Number(args.p_order) : 0);
+  close();
+  // fast path: one order changed -> fetch just that order, keep the page where it is
+  const oid = Number(args?.p_order);
+  if (oid && orders.some(o => o.id === oid)) {
+    const { data: fresh } = await sb.from('orders').select('*').eq('id', oid).single();
+    if (fresh) { orders = orders.map(o => o.id === oid ? fresh : o); flashId = oid; render(); setTimeout(() => { flashId = 0; }, 1500); return data ?? true; }
+  }
+  await load(); return data ?? true;
+}
+
+// ---------- Location, files, images ----------
+function getPos() {
+  if (!navigator.geolocation) return Promise.resolve({});
+  return new Promise(r => navigator.geolocation.getCurrentPosition(
+    p => r({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }), () => r({}),
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }));
+}
+const gp = p => ({ p_lat: p.lat ?? null, p_lng: p.lng ?? null, p_acc: p.acc ?? null });
+const mapLink = (lat, lng) => lat ? `<a class="linkb" target="_blank" rel="noopener" href="https://maps.google.com/?q=${lat},${lng}">Map</a>` : '<span class="meta">no location</span>';
+
+function compress(file, max = 1000) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/jpeg', 0.75); URL.revokeObjectURL(img.src); };
+    img.onerror = () => res(null);
+    img.src = URL.createObjectURL(file);
+  });
+}
+// photos are uploaded the moment they are picked (see pickFiles); Save only uses the uploaded paths
+const pendWait = async () => { for (let i = 0; i < 600 && pendBusy > 0; i++) await new Promise(r => setTimeout(r, 200)); };
+async function uploadAll(inputId, folder) { await pendWait(); const out = (pend[inputId] || []).map(x => x.path).filter(Boolean); pendClear(inputId); return out; }
+async function upload(inputId, folder) { await pendWait(); const x = (pend[inputId] || [])[0]; pendClear(inputId); return x?.path || null; }
+async function uploadFile(file, folder) {
+  if (!file) return null;
+  let blob = file, type = file.type || 'application/octet-stream', ext = (file.name.split('.').pop() || 'bin').toLowerCase();
+  if (type.startsWith('image/')) { blob = (await compress(file, 1400)) || file; type = 'image/jpeg'; ext = 'jpg'; }
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: type });
+  if (error) { toast('Upload failed: ' + error.message); return null; }
+  return path;
+}
+const urlCache = {};
+async function hydrate(root = document) {
+  const els = [...root.querySelectorAll('[data-img],[data-href]')];
+  const need = [...new Set(els.map(e => e.dataset.img || e.dataset.href).filter(p => p && !urlCache[p]))];
+  if (need.length) { const { data } = await sb.storage.from('photos').createSignedUrls(need, 3600); (data || []).forEach(d => { if (d.signedUrl) urlCache[d.path] = d.signedUrl; }); }
+  els.forEach(e => { const u = urlCache[e.dataset.img || e.dataset.href]; if (!u) return; if (e.dataset.img) e.src = u; else e.href = u; });
+}
+const isVid = p => /\.(mp4|mov|webm|m4v|3gp|mkv)$/i.test(p || '');
+const img = p => !p ? '' : isVid(p) ? `<video class="thumb" data-img="${esc(p)}" data-view="${esc(p)}" muted playsinline preload="metadata"></video><span class="vtag">▶ Video</span>` : `<img class="thumb" data-img="${esc(p)}" data-view="${esc(p)}" alt="Photo">`;
+// full-screen viewer: tap a photo / video to open it, then Share (WhatsApp etc.) or Save
+async function openViewer(path) {
+  if (!urlCache[path]) { const { data } = await sb.storage.from('photos').createSignedUrl(path, 3600); if (data?.signedUrl) urlCache[path] = data.signedUrl; }
+  const u = urlCache[path]; if (!u) return toast('Could not open the file');
+  const v = $('viewer') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'viewer' }));
+  v.innerHTML = `<div class="vw-top"><button class="btn ghost sm" data-vclose>✕ Close</button><span></span>
+    <button class="btn sky sm" data-vshare="${esc(path)}">Share</button><a class="btn ghost sm" href="${u}" download target="_blank" rel="noopener">Save</a></div>
+    <div class="vw-body">${isVid(path) ? `<video src="${u}" controls autoplay playsinline></video>` : `<img src="${u}" alt="Photo">`}</div>`;
+  if (!v.classList.contains('on')) history.pushState({ m: 'viewer' }, '');
+  v.classList.add('on');
+}
+async function shareFile(path) {
+  const u = urlCache[path]; if (!u) return;
+  try {
+    const blob = await fetch(u).then(r => r.blob());
+    const name = path.split('/').pop() || (isVid(path) ? 'video.mp4' : 'photo.jpg');
+    const file = new File([blob], name, { type: blob.type || (isVid(path) ? 'video/mp4' : 'image/jpeg') });
+    if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click();
+    toast('Saved — now send it from WhatsApp');
+  } catch (e) { if (e?.name !== 'AbortError') window.open(u, '_blank'); }
+}
+const fileLink = (p, label = 'Open file') => p ? `<a class="linkb" data-href="${esc(p)}" target="_blank" rel="noopener">${label}</a>` : '';
+function loadScript(src) { return new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+
+// Read tracking number (barcode, then text) and payable amount from a Leopards slip photo
+async function scanSlip(file, status) {
+  let tracking = null, charge = null;
+  try {
+    if ('BarcodeDetector' in window) {
+      const bd = new BarcodeDetector({ formats: ['code_128', 'code_39', 'qr_code'] });
+      const codes = await bd.detect(await createImageBitmap(file));
+      const c = codes.map(x => x.rawValue).find(v => /^[A-Z]{2}\d{8,}$/.test(v));
+      if (c) { tracking = c; status('Tracking read from barcode. Reading charges…'); }
+    }
+  } catch (e) { /* barcode reader not available */ }
+  try {
+    await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+    const big = await compress(file, 1800);
+    const { data: { text } } = await window.Tesseract.recognize(big || file, 'eng');
+    const t = text.toUpperCase();
+    if (!tracking) { const m = t.match(/K\s?[IL1|]\s?((?:\d\s?){10})/); if (m) tracking = 'KI' + m[1].replace(/\s/g, ''); }
+    const p = t.match(/PAYABLE\s*AMOUNT\D{0,10}([\d,]{2,7})/); if (p) charge = Number(p[1].replace(/,/g, ''));
+  } catch (e) { /* text reader failed: user types it */ }
+  return { tracking, charge };
+}
+
+// ---------- Cards ----------
+function track(o) {
+  const i = FLOW.indexOf(o.stage), bad = o.stage === 'returned' || o.stage === 'cancelled';
+  return `<div class="trk${bad ? ' bad' : ''}">${FLOW.map((s, k) => `<i class="${bad || k <= i ? 'on' : ''}"></i>`).join('')}<span>${ST[o.stage]}</span></div>`;
+}
+function card(o, extra = '') {
+  return `<div class="card st-${o.stage}${hot(o) ? ' hot' : ''}">
+    <button style="all:unset;cursor:pointer;display:grid;gap:6px" data-open="${o.id}" aria-label="${esc(o.code)} details">
+    <div class="row"><span class="id">${esc(o.code)}</span><span><b>${esc(o.customer)}</b></span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}${isAdmin() ? `<span class="sp amt">${amt(o)}</span>` : ''}</div>
+    <div class="tags"><span class="tag ch-${o.channel}">${CH[o.channel] || o.channel}</span>${o.route ? `<span class="tag rt-${o.route}">${RT[o.route]}${o.courier_service ? ' · ' + esc(o.courier_service) : ''}</span>` : ['ready', 'dispatched', 'delivered'].includes(o.stage) ? '<span class="tag rt-none">Medium?</span>' : ''}${isAdmin() ? `<span class="tag ${o.cod ? 'cod' : 'paid'}">${o.cod ? 'COD' : 'Online'}</span>` : ''}${o.slip_on && o.stage === 'ready' ? '<span class="tag paid">Slip on</span>' : ''}</div>
+    <div class="stw">${stepper(o)}</div>
+    <div class="meta">${esc(o.city)}${o.tracking && isAdmin() ? ' · ' + esc(o.tracking) : ''} · ${ago(o.stage_at)}</div>
+    ${['dispatched', 'delivered'].includes(o.stage) && !o.route && isAdmin() ? '<div class="warn">Medium not set (PostEx / Leopards / rider / local?)</div>' : ''}
+    ${o.instructions ? `<div class="meta"><b>Note:</b> ${esc(o.instructions)}</div>` : ''}
+    ${o.stock_status === 'short' ? `<div class="warn">Waiting for item${o.wait_from ? ' from ' + esc(o.wait_from) : ''}: ${esc(o.wait_note)}</div>` : ''}
+    ${o.blocked ? `<div class="warn">${isAdmin() ? 'On hold' : 'Problem'}: ${esc(o.block_reason)}${o.block_note ? ' · ' + esc(o.block_note) : ''}</div>` : late(o) ? `<div class="warn">Delayed: no update for ${ago(o.stage_at).replace(' ago', '')}</div>` : ''}
+    </button>${extra}</div>`;
+}
+const listOf = (arr, fn = o => card(o), empty = 'Nothing here right now') => arr.length ? `<div class="list">${arr.map(fn).join('')}</div>` : `<div class="empty">${empty}</div>`;
+
+function taskCard(t, extra = '') {
+  const pay = t.collect === 'cash' ? `Collect ${rs(t.collect_amount)}` : t.collect === 'cheque' ? 'Collect cheque' : '';
+  const stt = { open: '', onroute: '<span class="pill st">On route</span>', done: '<span class="pill ok">Done</span>', failed: '<span class="pill cod">Not done</span>', cancelled: '<span class="pill">Cancelled</span>' }[t.status];
+  return `<div class="card${t.urgent && ['open', 'onroute'].includes(t.status) ? ' hot' : ''}">
+    <div class="row"><b>${esc(t.title)}</b>${t.urgent ? '<span class="pill urg">URGENT</span>' : ''}${stt}<span class="sp amt">${pay}</span></div>
+    <div class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · <b>' + esc(t.when_note) + '</b>' : ''} · ${dayLabel(t.due_day)} · by ${esc(t.created_name || '')}</div>
+    ${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}
+    ${t.phone ? `<div class="meta">Phone: <a href="tel:${esc(t.phone)}">${esc(t.phone)}</a></div>` : ''}
+    ${t.attach_path ? `<div>${fileLink(t.attach_path, 'Open attachment')}</div>` : ''}
+    ${t.status === 'done' || t.status === 'failed' ? `<div class="meta">${hm(t.done_at)} · ${t.status === 'done' ? (t.pay_method && t.pay_method !== 'none' ? PAY[t.pay_method] + (t.collected ? ' ' + rs(t.collected) : '') + ' · ' : '') : ''}${esc(t.result_note || '')}</div>${img(t.photo_path)}` : ''}
+    ${extra}</div>`;
+}
+
+// ---------- Admin ----------
+function renderAdmin() {
+  const live = o => !['delivered', 'returned', 'cancelled'].includes(o.stage);
+  const held = orders.filter(o => o.blocked && live(o));
+  const wait = orders.filter(o => live(o) && !o.blocked && o.stock_status === 'short');
+  const slow = orders.filter(o => live(o) && !o.blocked && late(o));
+  const noAmt = orders.filter(o => live(o) && !o.blocked && o.cod && !(Number(o.amount) > 0) && !late(o) && o.stock_status !== 'short');
+  const noTk = orders.filter(o => needTk(o) && o.stage === 'dispatched');
+  const need = [...held, ...wait, ...slow, ...noAmt, ...noTk];
+  const btnFor = o => o.blocked ? `<button class="btn sky wide" data-unblock="${o.id}">Release hold</button>` : needTk(o) && o.stage === 'dispatched' && Number(o.amount) > 0 ? `<button class="btn sky wide" data-addtk="${o.id}">Add tracking</button>` : o.cod && !(Number(o.amount) > 0) ? `<button class="btn ghost wide" data-edit="${o.id}">Add amount</button>` : `<button class="btn ghost wide" data-open="${o.id}">Open</button>`;
+  const sec_ = (t, sub, l) => l.length ? `<h3 style="margin-top:16px">${t} (${l.length})</h3><p class="sub">${sub}</p>${listOf(l, o => card(o, btnFor(o)))}` : '';
+  return `<div class="seg"><button data-tab="workshop" aria-pressed="${tab === 'workshop'}">Workshop</button><button data-tab="action" aria-pressed="${tab === 'action'}">Needs you (${need.length})</button><button data-tab="labels" aria-pressed="${tab === 'labels'}">Label files</button></div>
+  ${tab === 'labels' ? labelsPanel() : tab === 'action' ? `<p class="whelp">Only the orders where Saeed cannot move on without you: on hold, waiting for stock, late, no amount yet, or sent without tracking.</p>
+    ${sec_('On hold', 'Decide, then release the hold', held)}${sec_('Waiting for stock', 'Arrange the missing item', wait)}${sec_('Late', 'No progress for too long — check with Saeed', slow)}${sec_('No amount yet', 'Add the invoice amount', noAmt)}${sec_('No tracking yet', 'Sent without a tracking number — add it', noTk)}
+    ${need.length ? '' : '<div class="empty">Nothing needs you right now. All on track.</div>'}` : `<p class="whelp">This is Saeed's work screen — the same one he sees. Each tab is one step; the buttons move the order to the next step.</p>${renderPacking(true)}`}`;
+}
+function labelsPanel() {
+  return `<p class="sub">Send label PDFs (Daraz, PostEx, Leopards) to Saeed. When he prints them, the linked orders move to Printed.</p>
+  <div class="acts" style="margin-bottom:12px"><button class="btn sky" data-addlabel>+ Send labels to Saeed</button></div>
+  ${listOf(files, x => `<div class="card"><div class="row"><b>${esc(x.title)}</b>${x.done ? `<span class="pill ok">Printed ${hm(x.done_at)}</span>` : '<span class="pill cod">Not printed yet</span>'}<span class="sp meta">${clock(x.created_at)}</span></div>
+    <div class="meta">${x.order_ids.length} orders: ${x.order_ids.map(id => esc(find(id)?.code || '#' + id)).join(', ') || '—'}</div><div>${fileLink(x.path)}</div></div>`, 'No label files sent yet')}`;
+}
+
+// Rider report for the owner/manager: overview of days, then one day in tabs
+function renderRiderAdmin(embed = false) {
+  if (rview === 'list') {
+    const t = rdays[0] || {}, open = tasks.filter(x => ['open', 'onroute'].includes(x.status));
+    const noSlip = rdays.reduce((n, d) => n + (d.no_slip || 0), 0);
+    return `${embed ? '' : `<div class="row" style="margin-bottom:12px"><h2>Rider</h2><span class="sp"></span><button class="btn sky" data-addtask>+ Rider task</button></div>
+    <div class="big"><div class="kpi"><b>${rs(t.closing)}</b><span>Cash with rider now</span></div>
+      <div class="kpi"><b>${t.done || 0} / ${t.not_done || 0}</b><span>Today done / not done</span></div>
+      <div class="kpi${open.length ? ' act' : ''}"><b>${open.length}</b><span>Open tasks</span></div></div>`}
+    ${noSlip ? `<p class="warn">● ${noSlip} expense(s) without a slip photo (last 14 days)</p>` : ''}
+    <p class="sub">👉 Tap any day to see its full details</p>
+    <div class="tblw"><table class="tbl days">
+      <thead><tr><th>Date</th><th class="n">Cash in</th><th class="n">Spent</th><th class="n">Handed over</th><th class="n">With rider</th></tr></thead>
+      <tbody>${rdays.map(d => { const idle = !d.done && !d.not_done && !Number(d.collected) && !Number(d.spent) && !Number(d.handed) && !Number(d.received);
+        const cin = Number(d.collected) + Number(d.received), nf = v => Number(v).toLocaleString('en-PK'), dt = new Date(d.day + 'T12:00:00');
+        return `<tr class="${idle ? 'idle' : ''}" data-rday="${d.day}"><td><b>${d.day === todayPK() ? 'Today' : dt.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })}</b>${d.no_slip ? ' <span class="warn">●</span>' : ''}<div class="meta">${dt.toLocaleDateString('en-PK', { weekday: 'short' })}${idle ? '' : ` · <span class="okc">${d.done}✓</span>${d.not_done ? ` <span class="badc">${d.not_done}✗</span>` : ''}`}</div></td>
+        <td class="n plus">${cin ? nf(cin) : '–'}</td><td class="n minus">${Number(d.spent) ? nf(d.spent) : '–'}</td><td class="n minus">${Number(d.handed) ? nf(d.handed) : '–'}</td>
+        <td class="n"><b>${nf(d.closing)}</b> <span class="chev">›</span></td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No days yet</td></tr>'}</tbody>
+    </table></div>
+    <p class="meta">Amounts in rupees. Cash in = cash from parcels/tasks + cash given to the rider. Handed over = to Raheel Bhai / Rameez. ✓ done, ✗ not done, <span class="warn">●</span> no slip.</p>
+    <h2 style="margin-top:22px">Open tasks (${open.length})</h2>
+    ${listOf(open.sort((a, b) => a.due_day.localeCompare(b.due_day) || urgentFirst(a, b)), x => taskCard(x, `<div class="acts"><button class="btn ghost" data-canceltask="${x.id}">Cancel task</button></div>`), 'No open tasks')}`;
+  }
+  const L = rlog, first = k => L.find(l => l.kind === k);
+  const arr = first('arrived'), st1 = first('start_route');
+  const stops = L.filter(l => ['delivered', 'handed', 'task_done', 'failed', 'task_failed'].includes(l.kind));
+  const ok = stops.filter(l => ['delivered', 'handed', 'task_done'].includes(l.kind)), bad = stops.filter(l => ['failed', 'task_failed'].includes(l.kind));
+  const doneT = tasks.filter(t => ['done', 'failed'].includes(t.status) && pkDate(t.done_at) === rday);
+  const nCash = cash.length;
+  const subs = [['sum', 'Summary'], ['stops', `Deliveries (${stops.length})`], ['cash', `Cash (${nCash})`], ['time', 'Timeline']];
+  let prev = null, body = '';
+  if (rsub === 'sum') body = `<div class="big"><div class="kpi"><b>${arr ? hm(arr.created_at) : '—'}</b><span>Reached workshop</span></div>
+      <div class="kpi${arr && st1 && ts(st1.created_at) - ts(arr.created_at) > 45 * 60000 ? ' act' : ''}"><b>${arr && st1 ? dur(ts(st1.created_at) - ts(arr.created_at)) : '—'}</b><span>Waited at workshop</span></div>
+      <div class="kpi${bad.length ? ' act' : ''}"><b>${ok.length} / ${bad.length}</b><span>Done / not done</span></div></div>${cashSummary()}
+      ${bad.length ? `<h2>Not done</h2>${bad.map(l => `<div class="card st-returned"><div class="row"><b>${esc(l.label)}</b><span class="sp meta">${hm(l.created_at)}</span></div><div class="warn">${esc(l.note || '')}</div></div>`).join('')}` : ''}`;
+  else if (rsub === 'stops') body = stops.length ? `<div class="list">${stops.map(l => { const good = ['delivered', 'handed', 'task_done'].includes(l.kind);
+      return `<div class="card ${good ? 'st-delivered' : 'st-returned'}"><div class="row"><span class="tag ${good ? 'paid' : 'cod'}">${good ? '✓' : '✗'} ${LOGK[l.kind]}</span><b>${esc(l.label || '')}</b><span class="sp meta">${hm(l.created_at)}</span></div>${l.note ? `<div class="meta">${esc(l.note)}</div>` : ''}${l.lat ? `<div>${mapLink(l.lat, l.lng)}</div>` : ''}</div>`; }).join('')}</div>` : '<div class="empty">No deliveries on this day</div>';
+  else if (rsub === 'cash') body = `${cashSummary()}${cashRows(true)}<div class="acts" style="margin:10px 0"><button class="btn ghost" data-cash="received">Cash given to rider</button></div>`;
+  else body = (L.length ? `<ul class="tl">${L.map(l => { const gap = prev ? dur(ts(l.created_at) - ts(prev.created_at)) : ''; prev = l;
+      return `<li class="${['failed', 'task_failed'].includes(l.kind) ? 'hot' : ''}"><b>${hm(l.created_at)} · ${LOGK[l.kind]}${l.kind === 'start_route' ? ' ' + l.trip : ''}</b>${gap ? ` <span class="meta">(+${gap})</span>` : ''}
+        <div>${esc(l.label || '')}</div>${l.note ? `<div class="meta" style="white-space:pre-line">${esc(l.note)}</div>` : ''}<div>${mapLink(l.lat, l.lng)}</div></li>`; }).join('')}</ul>` : '<div class="empty">No rider activity on this day</div>')
+      + (doneT.some(t => t.status === 'failed') ? `<h2 style="margin-top:18px">Plan again</h2>${listOf(doneT.filter(t => t.status === 'failed'), t => taskCard(t, `<button class="btn sky wide" data-reopen="${t.id}">Plan again for today</button>`))}` : '');
+  return `<div class="row" style="margin-bottom:10px"><button class="btn ghost" data-rback>‹ All days</button><h2>${dayLabel(rday)}</h2><input type="date" id="rday" value="${rday}" style="width:auto" aria-label="Day"></div>
+  <div class="steps" style="grid-template-columns:repeat(4,minmax(0,1fr))">${subs.map(([k, n], i) => `<button class="s-${['stock', 'slip', 'pack', 'dispatch'][i]}" data-rsub="${k}" aria-pressed="${rsub === k}"><span style="font-size:13px;font-weight:600">${n}</span></button>`).join('')}</div>
+  ${body}`;
+}
+function cashSummary() {
+  const r = (l, v, c) => `<tr><td>${l}</td><td class="n ${c}">${c === 'plus' ? '+ ' : c === 'minus' ? '− ' : ''}${rs(v)}</td></tr>`;
+  return `<div class="card" style="margin-bottom:16px"><div class="row"><b>Rider cash</b><span class="sp meta">${isAdmin() ? dayLabel(rday) : 'Today'}</span></div>
+  <table class="tbl led"><tbody>${r('From before (carried over)', cd.opening, '')}${r('Collected', cd.collected, 'plus')}${r('Received', cd.received, 'plus')}${r('Spent', cd.spent, 'minus')}${r('Given', cd.handed, 'minus')}</tbody>
+  <tfoot><tr><td>Cash with rider</td><td class="n">${rs(cd.closing)}</td></tr></tfoot></table></div>`;
+}
+function cashRows(admin) {
+  const del = orders.filter(o => RIDER_RT.includes(o.route) && o.stage === 'delivered' && pkDate(o.delivered_at || o.stage_at) === (admin ? rday : todayPK()) && Number(o.collected) > 0);
+  const td = tasks.filter(t => t.status === 'done' && t.pay_method === 'cash' && Number(t.collected) > 0 && pkDate(t.done_at) === (admin ? rday : todayPK()));
+  const rows = [
+    ...del.map(o => ({ t: o.delivered_at || o.stage_at, d: `<b>${esc(o.code)}</b> · ${esc(o.customer)}`, in: o.collected })),
+    ...td.map(t => ({ t: t.done_at, d: `<b>Task</b> · ${esc(t.title)}`, in: t.collected })),
+    ...cash.map(c => ({ t: c.created_at, d: `<b>${c.kind === 'expense' ? esc(c.category || 'Expense') : c.kind === 'handover' ? 'Given to ' + esc(c.to_person || 'Raheel Bhai') : 'Received from ' + esc(c.to_person || 'Raheel Bhai')}</b>${c.note ? ' · ' + esc(c.note) : ''}`,
+      [c.kind === 'received' ? 'in' : 'out']: c.amount,
+      x: `${c.kind === 'expense' ? (c.photo_path ? img(c.photo_path) : `<div class="warn">No slip: ${esc(c.no_slip_reason || '')}</div>`) : ''}${admin ? `<button class="linkb" data-voidcash="${c.id}">Remove entry</button>` : ''}` }))
+  ].sort((a, b) => ts(b.t) - ts(a.t));
+  return rows.length ? `<div class="tblw"><table class="tbl"><thead><tr><th>Time</th><th>Entry</th><th class="n">In</th><th class="n">Out</th></tr></thead><tbody>${rows.map(r => `<tr${r.x ? ' class="nb"' : ''}><td class="meta">${hm(r.t)}</td><td>${r.d}</td><td class="n plus">${r.in ? '+' + rs(r.in) : ''}</td><td class="n minus">${r.out ? '−' + rs(r.out) : ''}</td></tr>${r.x ? `<tr class="sub2"><td></td><td colspan="3">${r.x}</td></tr>` : ''}`).join('')}</tbody></table></div>` : '<div class="empty">No cash entries</div>';
+}
+
+// Leopards for the owner/manager
+function renderLeopardsAdmin() {
+  const lo = orders.filter(o => o.route === 'leopards');
+  const exp = lo.filter(o => o.stage === 'ready');
+  const booked = lo.filter(o => o.booked_at).sort((a, b) => ts(b.booked_at) - ts(a.booked_at));
+  const total = booked.reduce((t, o) => t + Number(o.ship_charge || 0), 0), paid = pays.reduce((t, p) => t + Number(p.amount), 0);
+  return `<div class="big"><div class="kpi"><b>${exp.length}</b><span>Expected at Leopards</span></div><div class="kpi"><b>${rs(total)}</b><span>Charges (${booked.length} parcels)</span></div><div class="kpi act"><b>${rs(total - paid)}</b><span>Due to Altaf bhai</span></div></div>
+  <div class="cols"><section><h2>Waiting for booking</h2><p class="sub">Altaf bhai sees these with address and service</p>
+  ${listOf(exp, o => card(o, `<button class="btn sky wide" data-book="${o.id}">Book: tracking + slip</button>`), 'Nothing waiting')}
+  <h2 style="margin-top:22px">Booked</h2><p class="sub">Send the tracking number to the customer on WhatsApp</p>
+  ${listOf(booked.slice(0, 40), o => `<div class="card"><div class="row"><b>${esc(o.code)}</b> · ${esc(o.customer)}<span class="sp amt">${o.ship_charge ? rs(o.ship_charge) : '<span class="warn">no charge</span>'}</span></div>
+    <div class="meta">${esc(o.city)} · ${esc(o.courier_service || '')}${o.courier_discount ? ' · discounted' : ''} · ${esc(o.tracking || '')} · ${clock(o.booked_at)}</div>${waButtons(o)}</div>`, 'Nothing booked yet')}</section>
+  <section><h2>Payments to Altaf bhai</h2><p class="sub">Paid by Raheel Bhai</p><div class="acts" style="margin-bottom:10px"><button class="btn sky" data-addpay>+ Payment</button></div>
+  ${listOf(pays, p => `<div class="card"><div class="row"><b>${rs(p.amount)}</b><span class="meta">${esc(p.note || '')}</span><span class="sp meta">${esc(p.actor_name || '')} · ${clock(p.created_at)}</span></div></div>`, 'No payments recorded')}</section></div>`;
+}
+const waButtons = o => o.tracking ? `<div class="acts"><a class="btn sky" style="text-decoration:none;display:grid;place-items:center" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(trackMsg(o))}">Send tracking on WhatsApp</a><button class="btn ghost" data-copytrack="${o.id}">Copy message</button></div>` : '';
+
+// ---------- Workshop (Saeed) ----------
+const MEDIUM = [['postex', 'PostEx', 'COD, outside Karachi'], ['leopards', 'Leopards', 'Online, outside Karachi'], ['rider', 'Own rider', 'Karachi'], ['local', 'Local courier', 'Karachi'], ['rickshaw', 'Rickshaw', ''], ['pickup', 'Customer pickup', 'From the shop']];
+const WSTEP = { print: ['🖨️', 'Print', '#2563eb'], stock: ['📦', 'Stock check', '#0891b2'], qci: ['✅', 'QC items', '#7c3aed'], qcm: ['📷', 'QC photo / video', '#c026d3'],
+  pack: ['🎁', 'Pack', '#ea580c'], label: ['🏷️', 'Label', '#ca8a04'], ship: ['🚚', 'Ship', '#16a34a'] };
+// one compact line per order: code · customer · city · items | big button
+function wrow(o, btn) {
+  const n = String(o.items || '').split('\n').filter(l => l.trim()).length;
+  const warn = o.blocked ? `<span class="wr-w">On hold: ${esc(o.block_reason || '')}</span>` : o.stock_status === 'short' && ONEXT(o) === 2 ? `<span class="wr-w">Waiting: ${esc(o.wait_note || '')}</span>` : late(o) ? `<span class="wr-w">Late ${ago(o.stage_at).replace(' ago', '')}</span>` : '';
+  return `<div class="wrow${o.urgent ? ' urg' : ''}"><button class="wr-i" data-open="${o.id}"><b>${esc(o.code)}</b><span class="wr-c">${esc(o.customer)}</span>
+    <span class="wr-m">${esc(o.city || '')}${n ? ' · ' + n + ' item' + (n > 1 ? 's' : '') : ''}${o.urgent ? ' · <b class="wr-u">URGENT</b>' : ''}</span>${o.instructions ? `<span class="wr-n">Note: ${esc(o.instructions)}</span>` : ''}${warn}</button>
+    <div class="wr-a">${btn}</div></div>`;
+}
+function renderPacking(admin = false) {
+  const live = o => !['delivered', 'returned', 'cancelled'].includes(o.stage);
+  const KHI = o => /karachi|\bkhi\b|کراچی/i.test(o.city || '');
+  const ZN = [['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']];
+  const inZone = (o, z) => z === 'all' || (z === 'khi' ? (KHI(o) || o.channel === 'Daraz') : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
+  const allOpen = orders.filter(o => live(o) && o.stage !== 'dispatched');
+  const open_ = allOpen.filter(o => inZone(o, wzone));
+  const stepOf = o => o.blocked ? 'hold' : ONEXT(o) === 2 && o.stock_status === 'short' ? 'wait' : ({ 1: 'print', 2: 'stock', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship' })[ONEXT(o)];
+  const gone = orders.filter(o => ['dispatched', 'delivered'].includes(o.stage) && today(o.stage_at));
+  const lf = files.filter(x => !x.done);
+  const TL = [['all', 'All work'], ['print', 'Print'], ['stock', 'Stock check'], ['wait', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo / video'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['hold', 'On hold']];
+  if (!TL.some(t => t[0] === wtab)) wtab = 'all';
+  const cnt = k => k === 'all' ? open_.length : open_.filter(o => stepOf(o) === k).length;
+  const order = { print: 1, stock: 2, wait: 3, qci: 4, qcm: 5, pack: 6, label: 7, ship: 8, hold: 9 };
+  const list = open_.filter(o => wtab === 'all' || stepOf(o) === wtab)
+    .sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || ts(a.created_at) - ts(b.created_at));
+  const B = (label, attr, cls = 'sky') => `<button class="btn ${cls} sm" ${attr}>${label}</button>`;
+  const act = o => { const k = stepOf(o);
+    return k === 'print' ? B('Printed', `data-do="printed" data-note="Order slip printed" data-id="${o.id}"`)
+      : k === 'stock' ? B('All there', `data-stockok="${o.id}"`) + B('Short', `data-short="${o.id}"`, 'hotb')
+      : k === 'wait' ? B('Item arrived', `data-arrived="${o.id}"`)
+      : k === 'qci' ? B('Match items', `data-qci="${o.id}"`)
+      : k === 'qcm' ? B('Photo / video', `data-qcm="${o.id}"`)
+      : k === 'pack' ? B('Packed', `data-packd="${o.id}"`)
+      : k === 'label' ? B('Label on', `data-slip="${o.id}"`)
+      : k === 'ship' ? (o.route === 'postex' ? B('Handed to PostEx', `data-pxhand="${o.id}"`) : o.route === 'daraz' ? B('Handed to Daraz', `data-do="dispatched" data-note="Handed to Daraz" data-id="${o.id}"`) : o.route === 'pickup' ? B('Collected', `data-do="delivered" data-note="Customer collected from workshop" data-id="${o.id}"`)
+        : o.route === 'leopards' ? '<span class="meta">Give to Altaf bhai</span>' : B('Given to rider', `data-do="dispatched" data-note="Given to rider" data-id="${o.id}"`))
+      : '<span class="meta">Waiting for Rameez</span>'; };
+  const nIt = o => String(o.items || '').split('\n').filter(l => l.trim()).length;
+  const when = o => { const d = pkDate(o.created_at), y = pkDate(Date.now() - 864e5); return (d === todayPK() ? 'Today' : d === y ? 'Yesterday' : new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })) + ', ' + hm(o.created_at); };
+  const note = o => o.blocked ? `<div class="wn hot">On hold: ${esc(o.block_reason || '')}</div>` : stepOf(o) === 'wait' ? `<div class="wn hot">Waiting: ${esc(o.wait_note || '')}${o.wait_from ? ' (' + esc(o.wait_from) + ')' : ''}</div>` : o.instructions ? `<div class="wn">Note: ${esc(o.instructions)}</div>` : '';
+  return `<div class="wtop"><h2>Work</h2><span class="meta">${open_.length} orders in the workshop · ${gone.length} left today</span>
+    ${list.length > 1 && wtab === 'print' ? `<button class="btn ghost sm" style="margin-left:auto" data-allprinted="${list.map(o => o.id).join(',')}">Mark all ${list.length} printed</button>` : ''}</div>
+  <div class="otiles wt">${TL.map(([k, n]) => `<button class="tile${wtab === k ? ' on' : ''}${k === 'hold' || k === 'wait' ? ' warm' : ''}${!cnt(k) && k !== 'all' ? ' zero' : ''}" data-wtab="${k}"><small>${n}</small><b>${cnt(k)}</b></button>`).join('')}</div>
+  ${lf.length ? `<div class="lfbar"><b>Label files to print:</b> ${lf.map(x => `<span class="lf">${esc(x.title)} <a class="btn ghost sm" data-href="${esc(x.path)}" target="_blank" rel="noopener">Open</a> <button class="btn sky sm" data-printed="${x.id}">Printed</button></span>`).join('')}</div>` : ''}
+  <div class="zbtns">${ZN.map(([k, n]) => `<button class="zb zb-${k}${wzone === k ? ' on' : ''}" data-wzone="${k}">${n} <b>${allOpen.filter(o => inZone(o, k)).length}</b></button>`).join('')}</div>
+  <div class="olegend zl" style="margin:6px 0"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside · COD <i class="z-onl"></i>Outside · Online</div>
+  <div class="otw wdesk"><table class="otbl wtbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th>Medium</th><th>Items</th><th>Status</th><th>Do this</th></tr></thead>
+  <tbody>${list.map(o => `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''}</td><td class="mute">${when(o)}</td>
+    <td class="cu">${esc(o.customer)}<span class="mute"> · ${esc(o.city || '')}</span>${note(o)}</td>
+    <td>${o.route ? `<span class="b m">${RTI[o.route] || RT[o.route]}</span>` : '<span class="mute">—</span>'}</td><td class="n">${nIt(o) || ''}</td><td class="grow"><div class="stw">${stepper(o)}</div></td>
+    <td class="wact">${act(o)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Nothing here right now</td></tr>'}</tbody></table></div>
+  <div class="mlist">${list.map(o => { const k = stepOf(o), sn = (TL.find(t => t[0] === k) || [, ''])[1];
+    return `<div class="mrow ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}">
+      <button class="mr-i" data-open="${o.id}"><span class="mr-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="mr-c">${esc(o.customer)}</span></span>
+      <span class="mr-2"><span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span> ${esc(o.city || '')}${o.route ? ' · ' + (RTI[o.route] || RT[o.route]) : ''} · ${nIt(o)} items</span>
+      ${k === 'hold' || k === 'wait' ? '' : `<span class="mr-s ${late(o) ? 'late' : ''}">${esc(sn)}${late(o) ? ' · late' : ''}</span>`}${note(o)}</button>
+      <div class="mr-a">${act(o)}</div></div>`; }).join('') || '<div class="empty">Nothing here right now</div>'}</div>`;
+}
+function renderTasksSection() {
+  const open = tasks.filter(t => ['open', 'onroute'].includes(t.status)).sort((a, b) => a.due_day.localeCompare(b.due_day) || urgentFirst(a, b));
+  const done = tasks.filter(t => ['done', 'failed'].includes(t.status));
+  return `<section><div class="row" style="margin-bottom:6px"><h2>Rider tasks</h2><span class="sp"></span><button class="btn sky" data-addtask>+ Ask rider</button></div>
+  <p class="sub">Things the rider has to bring, take or do</p>${listOf(open, t => taskCard(t), 'No open tasks')}
+  ${done.length ? `<h2 style="margin-top:22px">Finished (last 3 days)</h2>${listOf(done, t => taskCard(t))}` : ''}</section>`;
+}
+
+// ---------- Rider ----------
+function tripState() {
+  let open = null; const arrived = rlog.some(l => l.kind === 'arrived');
+  for (const l of rlog) { if (l.kind === 'start_route') open = l; if (l.kind === 'end_route') open = null; }
+  return { arrived, open };
+}
+function renderRider() {
+  const { arrived, open } = tripState();
+  const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
+  const take = orders.filter(o => o.stage === 'ready' && RIDER_RT.includes(o.route) && !o.blocked && o.slip_on).sort(urgentFirst);
+  const noSlip = orders.filter(o => ['packed', 'ready'].includes(o.stage) && RIDER_RT.includes(o.route) && !o.slip_on).length;
+  const tOpen = tasks.filter(t => t.status === 'open' && t.due_day <= todayPK()).sort(urgentFirst);
+  const later = tasks.filter(t => t.status === 'open' && t.due_day > todayPK());
+  const onO = orders.filter(o => o.stage === 'dispatched' && RIDER_RT.includes(o.route) && !o.blocked && !handed.has('O:' + o.id));
+  const onT = tasks.filter(t => t.status === 'onroute');
+  const hold = orders.filter(o => o.blocked && o.stage === 'dispatched');
+  const pick = (k, id, label, sub, u) => `<label class="opt"><input type="checkbox" class="pick" data-${k}="${id}" checked><span><b>${esc(label)}</b>${u ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${sub}</span></span></label>`;
+  const onCard = o => card(o, `<div class="meta">${esc(o.address || '')}${o.phone ? ` · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a>` : ''}</div>` + (o.route === 'rider'
+    ? `<div class="acts"><button class="btn sky" data-stop="${o.id}">Delivered</button><button class="btn hotb" data-fail="${o.id}">Not delivered</button></div>`
+    : `<div class="acts"><button class="btn sky" data-hand="${o.id}">Handed to ${o.route === 'rickshaw' ? 'rickshaw' : 'courier'}</button><button class="btn hotb" data-fail="${o.id}">Not handed</button></div>`));
+  return `${!arrived && !open ? `<button class="btn sky wide" style="min-height:64px;font-size:18px;margin-bottom:14px" data-arrive>I reached the workshop</button>` : ''}
+  <div class="big"><div class="kpi"><b>${take.length}</b><span>Parcels ready</span></div><div class="kpi"><b>${tOpen.length + onT.length}</b><span>Tasks today</span></div><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with you</span></div></div>
+  <div class="cols"><section>
+  ${open || onO.length || onT.length ? `<h2>${open ? 'On route ' + open.trip + ' · left ' + hm(open.created_at) : 'Out for delivery'}</h2><p class="sub">Update each stop as soon as it is done</p>
+    ${listOf(onO, onCard, '')}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
+    ${open ? `<button class="btn wide" style="margin-top:12px" data-endroute>Route finished</button>` : ''}` : ''}
+  ${open ? '' : `<h2${onO.length || onT.length ? ' style="margin-top:22px"' : ''}>Start a route</h2><p class="sub">Tick what you are taking, then tap Start route</p>${noSlip ? `<p class="warn">${noSlip} parcel(s) packed but slip not on yet at the workshop</p>` : ''}
+    ${take.length || tOpen.length ? `<div class="opts">${take.map(o => pick('o', o.id, `${o.code} · ${o.customer}`, `${esc(o.city)} · ${RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'} · ready ${ago(o.stage_at)}`, o.urgent)).join('')}
+      ${tOpen.map(t => pick('t', t.id, t.title, `${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}`, t.urgent)).join('')}</div>
+      <button class="btn sky wide" data-startroute>Start route</button>` : '<div class="empty">Nothing ready yet</div>'}`}
+  ${!open && tOpen.length ? `<h2 style="margin-top:22px">Today's tasks</h2>${listOf(tOpen, t => taskCard(t))}` : ''}
+  ${later.length ? `<h2 style="margin-top:22px">Coming days</h2>${listOf(later, t => taskCard(t))}` : ''}
+  ${hold.length ? `<h2 style="margin-top:22px">Not delivered (on hold)</h2><p class="sub">Manager can see these</p>${listOf(hold)}` : ''}</section>
+  <section><h2>Your cash today</h2>${cashSummary()}
+  <div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
+  ${cashRows(false)}</section></div>`;
+}
+
+// ---------- Leopards (Altaf bhai) ----------
+function renderCourier() {
+  const exp = cp.filter(p => p.stage === 'ready'), coming = cp.filter(p => ['new', 'printed', 'packed'].includes(p.stage)), done = cp.filter(p => p.booked_at);
+  return `<div class="big"><div class="kpi act"><b>${exp.length + coming.length}</b><span>Expected today (${exp.length} ready)</span></div><div class="kpi"><b>${done.filter(p => today(p.booked_at)).length}</b><span>Booked today</span></div><div class="kpi"><b>${done.length}</b><span>Booked (7 days)</span></div></div>
+  <section><h2>Parcels coming for booking</h2><p class="sub">Book each one, then take a photo of the slip</p>
+  ${listOf(exp, p => `<div class="card"><div class="row"><b>${esc(p.customer)}</b><span class="pill st">${esc(p.service || 'Service not set')}</span>${p.discounted ? '<span class="pill ok">Discounted</span>' : ''}<span class="sp meta">${esc(p.code)}</span></div>
+    <div>${esc(p.address || '')}${p.city ? ', ' + esc(p.city) : ''}</div><div class="meta">${p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : 'No phone'}</div>
+    <button class="btn sky wide" data-cbook="${p.id}">Booked: add slip photo</button></div>`, 'No parcels expected right now')}
+  ${coming.length ? `<h2 style="margin-top:22px">Coming later (being packed)</h2>${listOf(coming, p => `<div class="card"><div class="row"><b>${esc(p.customer)}</b> · ${esc(p.city || '')}<span class="pill st">${esc(p.service || '')}</span></div></div>`)}` : ''}
+  <h2 style="margin-top:22px">Booked (last 7 days)</h2>
+  ${listOf(done, p => `<div class="card"><div class="row"><b>${esc(p.customer)}</b> · ${esc(p.city || '')}<span class="sp amt">${p.charge ? rs(p.charge) : ''}</span></div><div class="meta">${esc(p.tracking || '')} · ${clock(p.booked_at)}</div></div>`, 'Nothing booked yet')}</section>`;
+}
+
+// ---------- Attendance & petty cash ----------
+// Shift 9:00 am – 7:00 pm (600 min). Short = less time, extra = overtime
+const SHIFT_MIN = 600;
+const fmtM = m => m ? `${Math.floor(m / 60) ? Math.floor(m / 60) + 'h ' : ''}${m % 60}m`.replace(/ 0m$/, '') : '—';
+const shiftOf = a => { if (!a?.check_in || !a?.check_out) return null; const w = Math.round((ts(a.check_out) - ts(a.check_in)) / 6e4); return { w, less: Math.max(0, SHIFT_MIN - w), over: Math.max(0, w - SHIFT_MIN) }; };
+function monthTable(pid) {
+  const recs = att.filter(a => a.person_id === pid);
+  if (!recs.length) return '<div class="empty">No days yet this month</div>';
+  // every day from the first record to today; Sunday = holiday, counted as a full day
+  const first = recs.map(a => a.day).sort()[0], last = todayPK(), days = [];
+  for (let d = new Date(first + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= last; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+  let tw = 0, tl = 0, to = 0, nd = 0, ns = 0;
+  const dl = d => new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short', weekday: 'short' });
+  const body = days.reverse().map(d => { const a = recs.find(x => x.day === d), sun = new Date(d + 'T12:00:00Z').getUTCDay() === 0;
+    if (!a && sun) { tw += SHIFT_MIN; ns++; return `<tr class="sun"><td>${dl(d)}</td><td colspan="2">Sunday off</td><td>${fmtM(SHIFT_MIN)}</td><td class="meta" colspan="2">counted as full day</td></tr>`; }
+    if (!a) return `<tr class="abs"><td>${dl(d)}</td><td colspan="5" class="meta">No record</td></tr>`;
+    const r = shiftOf(a); if (r) { tw += r.w; tl += r.less; to += r.over; nd++; }
+    return `<tr><td>${dl(d)}</td><td>${hm(a.check_in)}</td><td>${hm(a.check_out)}</td>
+      <td>${r ? fmtM(r.w) : '<span class="meta">open</span>'}</td><td class="${r?.less ? 'minus' : 'meta'}">${r?.less ? '−' + fmtM(r.less) : '—'}</td><td class="${r?.over ? 'plus' : 'meta'}">${r?.over ? '+' + fmtM(r.over) : '—'}</td></tr>`; }).join('');
+  const net = to - tl;
+  return `<div style="overflow-x:auto"><table class="tbl atbl"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Less time</th><th>Overtime</th></tr></thead><tbody>${body}</tbody>
+    <tfoot><tr><td><b>Total</b> <span class="meta">${nd} days${ns ? ' + ' + ns + (ns > 1 ? ' Sundays' : ' Sunday') : ''}</span></td><td></td><td></td><td><b>${fmtM(tw)}</b></td><td class="minus"><b>${tl ? '−' + fmtM(tl) : '—'}</b></td><td class="plus"><b>${to ? '+' + fmtM(to) : '—'}</b></td></tr>
+    <tr><td colspan="4" class="meta">Net against 10-hour days</td><td colspan="2"><b class="${net >= 0 ? 'plus' : 'minus'}">${net >= 0 ? '+' : '−'}${Math.abs(net) ? fmtM(Math.abs(net)) : '0m'}</b></td></tr></tfoot></table></div>`;
+}
+function myClock() {
+  if (isAdmin() || !me?.person_id) return '';
+  const a = att.find(x => x.person_id === me.person_id && x.day === todayPK());
+  const st = !a?.check_in ? 'Not in yet' : !a?.check_out ? `In since ${hm(a.check_in)}` : `In ${hm(a.check_in)} · Out ${hm(a.check_out)}`;
+  return `<div class="clockc"><div><b>My time today</b><span class="meta">${st}</span></div>
+    ${!a?.check_in ? `<button class="btn sky" data-att="in" data-pid="${me.person_id}">In</button>` : !a?.check_out ? `<button class="btn hotb" data-att="out" data-pid="${me.person_id}">Out</button>` : '<span class="pill ok">Done for today</span>'}</div>`;
+}
+function renderAttendance() {
+  if (!isAdmin()) {
+    return `<section><h2>My time</h2><p class="sub">Tap In when you arrive and Out when you leave. The time is saved by itself.</p>
+    ${me?.person_id ? myClock() : '<div class="empty">Your account is not linked yet — ask Rameez</div>'}
+    ${me?.person_id ? `<h3 style="margin-top:18px">This month</h3><p class="sub">Duty 9:00 am – 7:00 pm (10 hours)</p>${monthTable(me.person_id)}` : ''}</section>`;
+  }
+  const day = todayPK();
+  const row = pid => att.find(a => a.person_id === pid && a.day === day);
+  const list = people.map(p => { const a = row(p.id);
+    const btn = !a?.check_in ? `<button class="btn sky" data-att="in" data-pid="${p.id}">Check in</button>` : !a?.check_out ? `<button class="btn" data-att="out" data-pid="${p.id}">Check out</button>` : `<span class="pill ok">Done for today</span>`;
+    return `<div class="card"><div class="row"><b class="id">${esc(p.name)}</b><span class="meta">In ${hm(a?.check_in)} · Out ${hm(a?.check_out)}</span><span class="sp"></span>${btn}${isAdmin() ? `<button class="linkb" data-attfix="${p.id}">Fix time</button>` : ''}</div></div>`; }).join('');
+  let month = '';
+  if (isAdmin()) {
+    const days = [...new Set(att.map(a => a.day))].sort().reverse();
+    const hrs = a => a?.check_in && a?.check_out ? ((ts(a.check_out) - ts(a.check_in)) / 36e5).toFixed(1) + 'h' : '';
+    month = `<h2 style="margin-top:24px">This month</h2><p class="sub">Duty 9:00 am – 7:00 pm (10 hours). Fewer minutes = less time, extra minutes = overtime.</p>${people.map(p => `<h3 style="margin-top:14px">${esc(p.name)}</h3>${monthTable(p.id)}`).join('')}
+    <div class="acts" style="margin-top:12px"><button class="btn ghost" data-addperson>+ Add person</button></div>`;
+  }
+  return `<section><h2>Today's attendance</h2><p class="sub">Tap when someone arrives and when they leave. Time is saved automatically.</p><div class="list">${list || '<div class="empty">No people added</div>'}</div>${month}</section>`;
+}
+function renderPetty(embed = false) {
+  const sign = c => (c.kind === 'in' ? 1 : -1) * Number(c.amount);
+  const bal = petty.reduce((t, c) => t + sign(c), 0), mon = todayPK().slice(0, 7);
+  const monOut = petty.filter(c => c.kind === 'out' && pkDate(c.created_at).startsWith(mon)).reduce((t, c) => t + Number(c.amount), 0);
+  const monIn = petty.filter(c => c.kind === 'in' && pkDate(c.created_at).startsWith(mon)).reduce((t, c) => t + Number(c.amount), 0);
+  const nf = v => Number(v).toLocaleString('en-PK');
+  let run = bal, last = '';
+  const rows = petty.slice(0, 120).map(c => { const r = run; run -= sign(c); const d = pkDate(c.created_at), dt = new Date(d + 'T12:00:00'), first = d !== last; last = d;
+    return `<tr${first ? ' class="dfirst"' : ''}><td>${first ? `<b>${d === todayPK() ? 'Today' : dt.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })}</b>` : ''}</td>
+      <td>${esc(c.note || (c.kind === 'in' ? 'Cash in' : 'Expense'))}<div class="meta">${esc(c.actor_name || '')}</div></td>
+      <td class="n plus">${c.kind === 'in' ? nf(c.amount) : ''}</td><td class="n minus">${c.kind === 'out' ? nf(c.amount) : ''}</td><td class="n"><b>${nf(r)}</b></td></tr>`; }).join('');
+  return `<section>${embed ? '' : '<h2>Petty cash</h2>'}<p class="sub">Workshop (Saeed) cash box: tea and small expenses, and cash added to the box</p>
+  <div class="big"><div class="kpi act"><b>${rs(bal)}</b><span>In the box now</span></div><div class="kpi"><b>${rs(monOut)}</b><span>Spent this month</span></div><div class="kpi"><b>${rs(monIn)}</b><span>Added this month</span></div></div>
+  <div class="acts" style="margin:10px 0"><button class="btn sky" data-petty="out">− Expense</button><button class="btn ghost" data-petty="in">+ Cash in</button></div>
+  <div class="tblw"><table class="tbl days"><thead><tr><th>Date</th><th>For</th><th class="n">In</th><th class="n">Out</th><th class="n">Balance</th></tr></thead>
+  <tbody>${rows || '<tr><td colspan="5" class="empty">No entries yet</td></tr>'}</tbody></table></div>
+  <p class="meta">Amounts in rupees. Balance = cash in the box after that entry.</p></section>`;
+}
+
+// ---------- Raheel Bhai (owner) home: mobile first ----------
+const needTk = o => !o.tracking && ['postex', 'leopards', 'local'].includes(o.route) && ['dispatched', 'delivered', 'returned'].includes(o.stage);
+const KHIc = o => /karachi|\bkhi\b|کراچی/i.test(o.city || '');
+const inZn = (o, z) => z === 'all' || (z === 'khi' ? (KHIc(o) || o.channel === 'Daraz') : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
+const isKhi = o => RIDER_RT.includes(o.route) || o.route === 'pickup' || (!o.route && /karachi|khi/i.test(o.city || ''));
+const STEPS = [['work', 'Workshop', o => ['new', 'printed', 'packed'].includes(o.stage)], ['ready', 'Ready', o => o.stage === 'ready'],
+  ['way', 'In route', o => o.stage === 'dispatched'], ['done', 'Delivered', o => o.stage === 'delivered' && Date.now() - ts(o.delivered_at || o.stage_at) < 7 * 864e5]];
+function stepOrders(list, emptyMsg) {
+  const cnt = STEPS.map(([k, , fn]) => list.filter(fn).length);
+  const cur = STEPS.find(x => x[0] === hstep) || STEPS[0];
+  const shown = list.filter(cur[2]).sort((a, b) => hstep === 'done' ? ts(b.delivered_at || b.stage_at) - ts(a.delivered_at || a.stage_at) : urgentFirst(a, b));
+  return `<div class="steps hs">${STEPS.map(([k, n], i) => `<button class="s-${['stock', 'slip', 'dispatch', 'del'][i]}" data-hstep="${k}" aria-pressed="${hstep === k}"><b>${cnt[i]}</b><span>${n}</span></button>`).join('')}</div>
+  ${hstep === 'done' ? '<p class="meta">Last 7 days</p>' : ''}${listOf(shown, o => card(o), emptyMsg)}`;
+}
+const twoBtn = (key, cur, a, b) => `<div class="seg">${[a, b].map(([k, n]) => `<button data-${key}="${k}" aria-pressed="${cur === k}">${n}</button>`).join('')}</div>`;
+function renderKarachi() {
+  const rb = orders.filter(o => o.channel === 'RB' && isKhi(o) && o.stage !== 'cancelled');
+  const t = rdays[0] || {};
+  return `<div class="big"><button class="kpi" data-ksub="cash"><b>${rs(t.closing ?? cd.closing)}</b><span>Cash with rider</span></button>
+    <div class="kpi"><b>${rb.filter(o => o.stage === 'dispatched').length}</b><span>On the way</span></div>
+    <div class="kpi"><b>${rb.filter(o => o.stage === 'delivered' && today(o.delivered_at || o.stage_at)).length}</b><span>Delivered today</span></div></div>
+  ${twoBtn('ksub', ksub, ['orders', 'Orders'], ['cash', 'Cash · Expenses'])}
+  ${ksub === 'cash' ? renderRiderAdmin(true) : stepOrders(rb, 'No orders here right now')}`;
+}
+function renderLeoHome() {
+  const lo = orders.filter(o => o.channel === 'RB' && o.route === 'leopards' && o.stage !== 'cancelled');
+  const booked = orders.filter(o => o.route === 'leopards' && o.booked_at);
+  const total = booked.reduce((t, o) => t + Number(o.ship_charge || 0), 0), paid = pays.reduce((t, p) => t + Number(p.amount), 0);
+  return `<div class="big"><div class="kpi"><b>${lo.filter(o => o.stage === 'ready').length}</b><span>To go by Leopards</span></div>
+    <div class="kpi"><b>${lo.filter(o => o.stage === 'dispatched').length}</b><span>On the way</span></div>
+    <button class="kpi${total - paid > 0 ? ' act' : ''}" data-lsub="hisaab"><b>${rs(total - paid)}</b><span>Due to Altaf bhai</span></button></div>
+  ${twoBtn('lsub', lsub, ['orders', 'Orders'], ['hisaab', 'Account'])}
+  ${lsub === 'hisaab' ? renderLeopardsAdmin() : stepOrders(lo, 'No orders here right now')}`;
+}
+function renderRameez() {
+  const mine = orders.filter(o => o.channel !== 'RB' && o.stage !== 'cancelled');
+  const isProb = o => hot(o) && !['delivered', 'returned'].includes(o.stage);
+  const rows = Object.entries(CH).filter(([k]) => k !== 'RB').map(([k, n]) => { const l = mine.filter(o => o.channel === k);
+    return { k, n, a: l.filter(o => STEPS[0][2](o) || STEPS[1][2](o) || STEPS[2][2](o)).length, d: l.filter(STEPS[3][2]).length, p: l.filter(isProb).length }; });
+  const sum = k => rows.reduce((t, r) => t + r[k], 0);
+  const probs = mine.filter(isProb);
+  return `<h2>Rameez's work</h2><p class="sub">PCS website, Soyhouse, Daraz and clients. Tap a company to open its orders.</p>
+  <div class="tblw"><table class="tbl days"><thead><tr><th>Company</th><th class="n">In progress</th><th class="n">Delivered<br>7 days</th><th class="n">Problems</th></tr></thead><tbody>
+  ${rows.map(r => `<tr data-rmch="${r.k}"><td><b>${r.n}</b></td><td class="n">${r.a || '–'}</td><td class="n plus">${r.d || '–'}</td><td class="n ${r.p ? 'minus' : ''}">${r.p || '–'}</td></tr>`).join('')}
+  </tbody><tfoot><tr><td><b>Total</b></td><td class="n"><b>${sum('a')}</b></td><td class="n"><b>${sum('d')}</b></td><td class="n"><b>${sum('p')}</b></td></tr></tfoot></table></div>
+  ${probs.length ? `<h2 style="margin-top:18px">Problems / late (${probs.length})</h2>${listOf(probs, o => card(o))}` : '<p class="meta">No problems. Everything is on track.</p>'}`;
+}
+function renderMore() {
+  const m = [['all', 'All orders'], ['att', 'Attendance'], ['petty', 'Petty cash']];
+  return `<div class="seg" style="margin-bottom:12px">${m.map(([k, n]) => `<button data-msub="${k}" aria-pressed="${msub === k}">${n}</button>`).join('')}</div>
+  ${msub === 'att' ? renderAttendance() : msub === 'petty' ? renderPetty() : renderAdmin()}`;
+}
+
+// ---------- Orders page (Shopify-style list, PostEx-style count tiles) ----------
+const OSTAT = o => o.stage === 'cancelled' ? 'cancelled' : o.stage === 'returned' ? 'returned' : o.stage === 'delivered' ? 'delivered'
+  : o.blocked ? 'hold' : (ONEXT(o) === 2 && o.stock_status === 'short') ? 'stock' : ({ 1: 'new', 2: 'print', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship', 8: 'way' })[ONEXT(o)] || 'new';
+const OTILES = [['all', 'Total orders'], ['new', 'To print'], ['print', 'Stock check'], ['stock', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo'], ['pack', 'To pack'],
+  ['label', 'To label'], ['ship', 'To ship'], ['way', 'In route'], ['delivered', 'Delivered'], ['hold', 'On hold'], ['returned', 'Returned'], ['late', 'Late'], ['cancelled', 'Cancelled']];
+const OBADGE = { new: ['w', 'To print'], print: ['w', 'Stock check'], stock: ['w', 'Waiting for stock'], qci: ['rd', 'QC items'], qcm: ['rd', 'QC photo'], pack: ['rd', 'To pack'],
+  label: ['rd', 'To label'], ship: ['rd', 'To ship'], way: ['wy', 'In route'], delivered: ['dv', 'Delivered'], hold: ['hd', 'On hold'], returned: ['rt', 'Returned'], cancelled: ['cx', 'Cancelled'] };
+// Status steps: ✓ = done, dark = the next thing to do, light = later
+const OSTEPS = [['new', 'New'], ['print', 'Print'], ['stock', 'Stock'], ['qci', 'QC items'], ['qcm', 'QC photo'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['route', 'In route'], ['end', '']];
+const ONEXT = o => o.stage === 'delivered' || o.stage === 'returned' ? 10 : o.stage === 'dispatched' ? 8 : o.stage === 'ready' ? 7 : o.stage === 'packed' ? 6
+  : o.stage === 'new' ? 1 : o.stock_status !== 'ok' ? 2 : !o.qc_items_at ? 3 : !o.qc_at ? 4 : 5;
+function stepper(o) {
+  const cx = o.stage === 'cancelled', cur = ONEXT(o), done = o.stage === 'delivered';
+  const tone = o.stage === 'returned' ? ' bad' : o.blocked ? ' hold' : o.stock_status === 'short' && cur === 2 ? ' hold' : late(o) ? ' late' : '';
+  const tip = o.blocked ? 'On hold: ' + (o.block_reason || '') + (o.block_note ? ' · ' + o.block_note : '') : o.stage === 'returned' ? 'Returned' : o.stock_status === 'short' && cur === 2 ? 'Waiting for stock' : late(o) ? 'Late' : '';
+  return `<span class="ostep${cx ? ' cx' : ''}" title="${esc(tip)}">${OSTEPS.map(([k, n], i) => {
+    if (k === 'end') { const dv = o.stage === 'delivered', rt = o.stage === 'returned';
+      return `<i class="endc"><b class="${dv ? 'd dd' : ''}">Delivered</b><b class="${rt ? 'c bad' : ''}">Returned</b></i>`; }
+    const cls = cx ? '' : i < cur ? (done ? 'd dd' : 'd') : i === cur ? 'c' + tone : '';
+    const label = i < cur && !cx ? (k === 'qcm' && o.qc_skip ? 'QC skipped' : n) : i === cur && o.stock_status === 'short' && cur === 2 ? 'Waiting stock' : n;
+    return `<i class="${cls}">${label}</i>`; }).join('')}</span>${cx ? ' <span class="b cx">Cancelled</span>' : o.blocked ? ` <span class="b hd hr">${esc(o.block_reason || 'On hold')}</span>` : ''}`;
+}
+const CHF = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez Bhai' };
+const CHS = { PCS: 'WEB', RB: 'RB', Soyhouse: 'SOY', Daraz: 'DRZ', Client: 'RZ' };
+const CHN = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez' };
+const RTI = { rider: '🛵 Own rider', local: '🚚 Local courier', rickshaw: '🛺 Rickshaw', postex: '📦 PostEx', leopards: '🐆 Leopards', pickup: '🙋 Pickup', daraz: '🛒 Daraz' };
+const inTile = (o, k) => k === 'all' ? o.stage !== 'cancelled' : k === 'late' ? late(o) && !o.blocked : OSTAT(o) === k;
+function renderOrders() {
+  const live = orders.filter(o => !['delivered', 'returned', 'cancelled'].includes(o.stage));
+  let list = orders.filter(o => (!ohide || o.stage !== 'delivered' || otile === 'delivered') && (!ohideR || o.stage !== 'dispatched' || otile === 'way') && inZn(o, ozone) && inTile(o, otile) && (of.ch === 'all' || o.channel === of.ch) && (of.rt === 'all' || o.route === of.rt));
+  if (of.q) { const q = of.q.toLowerCase(); list = list.filter(o => [o.code, o.customer, o.city, o.items, o.phone, o.tracking, o.address].join(' ').toLowerCase().includes(q)); }
+  const pages = Math.max(1, Math.ceil(list.length / oper)); if (opage >= pages) opage = pages - 1;
+  const rows = list.slice(opage * oper, (opage + 1) * oper);
+  const tcls = { delivered: ' good', hold: ' hold', returned: ' bad', late: ' bad' };
+  const nItems = o => String(o.items || '').split('\n').filter(l => l.trim()).length;
+  const when = o => { const d = pkDate(o.created_at), y = pkDate(Date.now() - 864e5); return (d === todayPK() ? 'Today' : d === y ? 'Yesterday' : new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })) + ', ' + hm(o.created_at); };
+  const badge = o => { const k = OSTAT(o), [c, n] = OBADGE[k]; return `<span class="b ${c}" title="${k === 'hold' ? esc(o.block_reason + (o.block_note ? ' · ' + o.block_note : '')) : ''}">${k === 'hold' ? 'On hold: ' + esc(o.block_reason || '') : n}</span>${late(o) && !o.blocked ? ' <span class="b rt">Late</span>' : ''}`; };
+  const chip = (key, k, n, c, on) => `<button class="c${on ? ' on' : ''}" data-${key}="${k}">${n}<b>${c}</b></button>`;
+  const filt = ozone !== 'all' || otile !== 'all' || of.ch !== 'all' || of.rt !== 'all' || of.q;
+  return `<div class="ohead"><h2>Orders</h2><span class="sp"></span><button class="btn ghost" data-holdr>Hold reasons</button><button class="btn sky" data-add>+ New order</button></div>
+  <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show in route' : '✓ Hide in route'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
+  <div class="otiles">${OTILES.map(([k, n]) => `<button class="tile${tcls[k] || ''}${otile === k ? ' on' : ''}" data-otile="${k}"><small>${n}</small><b>${orders.filter(o => inZn(o, ozone) && inTile(o, k)).length}</b></button>`).join('')}</div>
+  <div class="ochips"><span>Open orders:</span>${Object.keys(RTI).map(k => { const c = live.filter(o => o.route === k).length; return c || of.rt === k ? chip('ofrt', k, RTI[k], c, of.rt === k) : ''; }).join('')}
+    <i></i>${Object.keys(CHN).map(k => { const c = live.filter(o => o.channel === k).length; return c || of.ch === k ? chip('ofch', k, CHN[k], c, of.ch === k) : ''; }).join('')}</div>
+  <div class="obox">
+    <div class="otools"><input type="search" id="oq" placeholder="Search order #, name, phone, city, tracking…" value="${esc(of.q)}" aria-label="Search orders">
+      ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
+    <div class="otw odesk"><table class="otbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th class="n">Amount</th><th>Payment mode</th><th class="grow">Status</th><th>Tracking</th><th>Medium</th><th class="n">Items</th></tr></thead>
+    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''}</td><td class="mute">${when(o)}</td>
+      <td class="cu" title="${esc(o.customer)} · ${esc(o.city || '')}">${esc(o.customer)} · <span class="${/karachi|\bkhi\b|کراچی/i.test(o.city || '') ? 'khi' : 'ncity'}">${esc(o.city || '')}</span></td>
+      <td class="n">${Number(o.amount) > 0 ? rs(o.amount) : '<span class="mute">—</span>'}</td>
+      <td>${o.cod ? '<span class="b cod">COD</span>' : '<span class="b">Online</span>'}</td>
+      <td class="grow"><div class="stw">${stepper(o)}</div></td>
+      <td class="${o.tracking ? '' : 'mute'}">${o.tracking ? esc(o.tracking) : needTk(o) ? `<button class="tkadd" data-addtk="${o.id}" title="Add tracking">+ Add</button>` : '—'}</td>
+      <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>'}</tbody></table></div>
+    <div class="omlist">${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); const st = curStep(o);
+      return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + `<div class="omc ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}" data-open="${o.id}">
+      <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.amount) : '—'}</b></div>
+      <div class="omc-2">${esc(o.customer)} · ${esc(o.city || '')}</div>
+      <div class="omc-3">${o.route ? RTI[o.route] : 'Medium not set'} · ${o.cod ? 'COD' : 'Online'} · ${nItems(o) || 0} items</div>
+      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}</div></div>`; }).join('') || '<div class="empty">No orders</div>'}</div>
+    <div class="ofoot"><span>${list.length ? `${opage * oper + 1}–${Math.min(list.length, (opage + 1) * oper)} of ${list.length}` : '0'}</span>
+      <label class="meta">Per page <select id="oper">${[25, 50, 100].map(n => `<option${n === oper ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+      <span class="sp"></span><button class="btn ghost" data-opg="prev"${opage ? '' : ' disabled'}>‹</button><span class="meta">Page ${opage + 1} / ${pages}</span><button class="btn ghost" data-opg="next"${opage < pages - 1 ? '' : ' disabled'}>›</button></div>
+  </div>`;
+}
+function holdReasonsSheet() {
+  open(`<h3>Hold reasons</h3><p class="meta">When you put an order on hold you pick one of these. Add a new reason here, or remove one you no longer need.</p>
+  <div class="list">${holdR.map(r => `<div class="card"><div class="row"><span>${esc(r.label)}</span><span class="sp"></span><button class="linkb" data-rmhr="${r.id}">Remove</button></div></div>`).join('') || '<div class="empty">No reasons yet</div>'}</div>
+  <label class="field">New reason<input type="text" id="nhr" placeholder="e.g. Customer gave a later date"></label>
+  <div class="acts"><button class="btn sky" data-addhr>Add</button>${back}</div>`);
+}
+
+function render() {
+  if (!history.state) history.replaceState({ m: 'sec', sec }, '');
+  if (!me) return;
+  if (me.role === 'courier') { $('app').innerHTML = renderCourier(); return; }
+  const navs = me.role === 'owner' ? [['krc', 'Karachi'], ['leo', 'Leopards'], ['rameez', 'Rameez'], ['more', 'More']]
+    : isAdmin() ? [['orders', 'Orders'], ['timeline', 'Timeline'], ['photos', 'Photos'], ['parcels', 'Workshop'], ['rider', 'Rider'], ['leopards', 'Leopards'], ['att', 'Attendance'], ['petty', 'Petty cash'], ['krc', 'Raheel Bhai view']]
+    : me.role === 'packing' ? [['parcels', 'Work'], ['tasks', 'Rider tasks'], ['petty', 'Petty cash'], ['att', 'My time']]
+    : [['parcels', 'My day'], ['att', 'Attendance']];
+  if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
+  const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
+  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? renderRiderAdmin() : sec === 'leopards' ? renderLeopardsAdmin()
+    : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
+  const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
+  const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
+  document.body.classList.toggle('wide', sec === 'orders' || sec === 'parcels' || sec === 'timeline' || sec === 'photos');
+  $('app').innerHTML = nav + body;
+  document.querySelectorAll('.pick').forEach(c => { const k = (c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t); if (k in checked) c.checked = checked[k]; });
+  if (qid && $(qid)) { $(qid).focus(); $(qid).setSelectionRange(q, q); }
+  hydrate($('app'));
+}
+
+// current step in words + tone, for phone cards
+function curStep(o) {
+  if (o.stage === 'cancelled') return ['Cancelled', 'mute'];
+  if (o.stage === 'delivered') return ['Delivered', 'ok'];
+  if (o.stage === 'returned') return ['Returned', 'bad'];
+  if (o.blocked) return ['On hold: ' + esc(o.block_reason || ''), 'hold'];
+  const i = ONEXT(o); if (i === 2 && o.stock_status === 'short') return ['Waiting for stock', 'hold'];
+  const n = i === 8 ? 'In route' : 'Next: ' + (OSTEPS[i] || ['', ''])[1];
+  return [n, late(o) ? 'bad' : 'c'];
+}
+// ✓ in route, ✓✓ delivered (start of each row)
+const tick = o => o.stage === 'delivered' ? '<span class="tk2" title="Delivered">✓✓</span>' : o.stage === 'dispatched' ? '<span class="tk1" title="In route">✓</span>' : '<span class="tk0"></span>';
+// short order number for lists: last 4 digits (channel column already shows the source)
+const shortNo = o => { const d = String(o.code || '').replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : esc(o.code); };
+// date divider row between days in order lists
+function dayRow(o, prev, all, cols) {
+  const d = pkDate(o.created_at); if (prev && pkDate(prev.created_at) === d) return '';
+  const y = pkDate(Date.now() - 864e5), n = all.filter(x => pkDate(x.created_at) === d).length;
+  const lab = (d === todayPK() ? 'Today · ' : d === y ? 'Yesterday · ' : '') + new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'long', day: 'numeric', month: 'short' });
+  return `<tr class="dsep"><td colspan="${cols}"><b>${lab}</b><span>${n} order${n > 1 ? 's' : ''}</span></td></tr>`;
+}
+// zone colour + medium label for an order (Karachi / outside COD / outside Online)
+const zoneCls = o => !o ? '' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl';
+const medTag = o => o && o.route ? `<span class="b m">${RTI[o.route] || RT[o.route]}</span>` : '';
+// ---------- Timeline: everything that happened, by time ----------
+const tl = { day: null, rows: null, busy: false, q: '', z: 'all', v: 'time' };
+// By order: which journey step an event belongs to
+const JSTEPS = ['Print', 'Stock', 'QC', 'Photo', 'Pack', 'Label', 'Ship', 'Delivered'];
+const jStep = e => { const n = e.note || '';
+  if (e.kind === 'stage') return { printed: 0, packed: 4, ready: 5, dispatched: 6, delivered: 7, returned: 7 }[e.stage] ?? -1;
+  if (e.kind === 'note') return /^Stock checked/.test(n) ? 1 : /^QC items/.test(n) ? 2 : /^QC (photo|video)/.test(n) ? 3 : -1;
+  return -1; };
+// order journey strip (order sheet): each step's dot + when it happened
+function jStrip(o, ev) {
+  const cur = ONEXT(o), t = [], today = todayPK(), ret = o.stage === 'returned', hold = !!o.blocked;
+  for (const e of ev || []) { const i = jStep(e); if (i >= 0) { const d = new Date(e.created_at), day = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+    t[i] = (day === today ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Karachi' }) + '<br>') + hm(e.created_at); } }
+  return `<div class="jbar jsheet ${zoneCls(o)}">${JSTEPS.map((n, i) => { const done = i === 7 ? ['delivered', 'returned'].includes(o.stage) : i + 1 < cur, now = !done && i + 1 === cur && o.stage !== 'cancelled';
+    const lab = i === 3 && done && o.qc_skip ? 'Skipped' : i === 7 && ret ? 'Returned' : n;
+    return `<div class="js${done ? ' d' : ''}${now ? ' c' : ''}${(now && hold) || (i === 7 && ret) ? ' bad' : ''}"><i></i><span>${lab}</span><em>${t[i] || ''}</em></div>`; }).join('')}</div>`;
+}
+
+const evLabel = e => e.kind === 'msg' ? 'Message sent' : e.kind === 'note' ? esc(e.note) : e.kind === 'block' ? 'On hold: ' + esc(e.note || '') : e.kind === 'unblock' ? 'Hold released' : e.kind === 'route' ? 'Medium set: ' + esc(e.note || '') : (ST[e.stage] || e.kind) + (e.note && e.kind === 'stage' ? ' · ' + esc(e.note) : '');
+async function loadTimeline() {
+  tl.busy = true;
+  const from = new Date(tl.day + 'T00:00:00+05:00').toISOString(), to = new Date(new Date(from).getTime() + 864e5).toISOString();
+  const { data } = await sb.from('order_events').select('*').gte('created_at', from).lt('created_at', to).order('created_at', { ascending: false }).limit(1000);
+  tl.rows = data || []; tl.busy = false; if (sec === 'timeline') render();
+}
+// Timeline: header at the start of each hour, with that hour's counts
+const pkHour = iso => Number(new Date(iso).toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Karachi' })) % 24;
+const h12 = h => (h % 12 || 12) + (h < 12 ? ' am' : ' pm');
+function hourHead(rows, i, tbl) {
+  const h = pkHour(rows[i].e.created_at);
+  if (i > 0 && pkHour(rows[i - 1].e.created_at) === h) return '';
+  const g = []; for (let j = i; j < rows.length && pkHour(rows[j].e.created_at) === h; j++) g.push(rows[j]);
+  const n = k => g.filter(({ o }) => o && (k === 'rider' ? ['rider', 'daraz'].includes(o.route) : o.route === k)).length;
+  const dv = g.filter(({ e }) => e.kind === 'stage' && e.stage === 'delivered').length, hd = g.filter(({ e }) => e.kind === 'block').length;
+  const parts = [`${g.length} update${g.length > 1 ? 's' : ''}`, n('rider') && `<span class="hh-k">🛵 ${n('rider')}</span>`, n('postex') && `<span class="hh-p">📦 ${n('postex')}</span>`, n('leopards') && `<span class="hh-l">🐆 ${n('leopards')}</span>`, dv && `<span class="hh-d">✓✓ ${dv} delivered</span>`, hd && `<span class="hh-h">⏸ ${hd} hold</span>`].filter(Boolean).join(' · ');
+  const inner = `<b>${h12(h)} – ${h12((h + 1) % 24)}</b><span>${parts}</span>`;
+  return tbl ? `<tr class="hhr"><td colspan="6"><div class="hh">${inner}</div></td></tr>` : `<div class="hh">${inner}</div>`;
+}
+function renderTimeline() {
+  if (!tl.day) tl.day = todayPK();
+  if (!tl.rows && !tl.busy) loadTimeline();
+  const q = tl.q.trim().toLowerCase();
+  const rows = (tl.rows || []).map(e => ({ e, o: orders.find(o => o.id === e.order_id) }))
+    .filter(({ o }) => tl.z === 'all' || (o && inZn(o, tl.z)))
+    .filter(({ e, o }) => !q || [o?.code, o?.customer, e.actor_name, e.note].some(x => String(x || '').toLowerCase().includes(q)));
+  const shift = n => { const d = new Date(tl.day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  return `<section><div class="wtop"><h2>Timeline</h2><span class="meta">Everything that happened, newest first</span></div>
+  <div class="zbtns">${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${tl.z === k ? ' on' : ''}" data-tlz="${k}">${n}</button>`).join('')}</div>
+  <div class="tlbar"><button class="btn ghost sm" data-tlday="${shift(-1)}">‹ Previous day</button><input type="date" id="tlday" value="${tl.day}" max="${todayPK()}">
+    ${tl.day < todayPK() ? `<button class="btn ghost sm" data-tlday="${shift(1)}">Next day ›</button><button class="btn ghost sm" data-tlday="${todayPK()}">Today</button>` : ''}
+    <input id="tlq" placeholder="Filter: order, customer, person…" value="${esc(tl.q)}"><button class="btn ghost sm" data-tlday="${tl.day}">↻ Refresh</button></div>
+  ${tl.busy && !tl.rows ? '<div class="empty">Loading…</div>' : rows.length ? `<div class="otw tld"><table class="otbl tltbl"><thead><tr><th>Time</th><th>Order</th><th>Customer</th><th>Medium</th><th>What happened</th><th>By</th></tr></thead><tbody>
+    ${rows.map(({ e, o }, i) => hourHead(rows, i, 1) + `<tr ${o ? `data-open="${o.id}"` : ''} class="${zoneCls(o)}${e.kind === 'block' ? ' tl-hot' : e.stage === 'delivered' ? ' tl-ok' : ''}"><td class="no">${hm(e.created_at)}</td><td>${o ? esc(o.code) : '<span class="mute">—</span>'}</td><td class="cu">${o ? esc(o.customer) : ''}</td><td>${medTag(o)}</td><td>${evLabel(e)}${e.photo_path ? ' 📷' : ''}</td><td class="mute">${esc(e.actor_name || '')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tlm">${rows.map(({ e, o }, i) => hourHead(rows, i) + `<div class="tlc ${zoneCls(o)}${e.kind === 'block' ? ' tl-hot' : e.stage === 'delivered' ? ' tl-ok' : ''}" ${o ? `data-open="${o.id}"` : ''}>
+      <div class="tlc-1"><b>${hm(e.created_at)}</b>${o ? `<span class="tlc-o">${esc(o.code)}</span><span class="tlc-c">${esc(o.customer)}</span><span class="tlc-m">${o.route ? (RTI[o.route] || RT[o.route]) : ''}</span>` : ''}</div>
+      <div class="tlc-2">${evLabel(e)}${e.photo_path ? ' 📷' : ''}</div>${e.actor_name ? `<div class="tlc-3">by ${esc(e.actor_name)}</div>` : ''}</div>`).join('')}</div>
+    <p class="meta">${rows.length} entries</p>` : '<div class="empty">Nothing on this day</div>'}</section>`;
+}
+
+// ---------- Photos: every photo / video, with its order ----------
+const ph = { day: null, rows: null, busy: false, z: 'all' };
+async function loadPhotos() {
+  ph.busy = true;
+  const from = new Date(ph.day + 'T00:00:00+05:00').toISOString(), to = new Date(new Date(from).getTime() + 864e5).toISOString();
+  const { data } = await sb.from('order_events').select('*').not('photo_path', 'is', null).gte('created_at', from).lt('created_at', to).order('created_at', { ascending: false }).limit(500);
+  ph.rows = data || []; ph.busy = false; if (sec === 'photos') render();
+}
+function renderPhotos() {
+  if (!ph.day) ph.day = todayPK();
+  if (!ph.rows && !ph.busy) loadPhotos();
+  const rows = (ph.rows || []).map(e => ({ e, o: orders.find(o => o.id === e.order_id) })).filter(({ o }) => ph.z === 'all' || (o && inZn(o, ph.z)));
+  const shift = n => { const d = new Date(ph.day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  return `<section><div class="wtop"><h2>Photos</h2><span class="meta">Every photo and video, with its order</span></div>
+  <div class="zbtns">${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ph.z === k ? ' on' : ''}" data-phz="${k}">${n}</button>`).join('')}</div>
+  <div class="tlbar"><button class="btn ghost sm" data-phday="${shift(-1)}">‹ Previous day</button><input type="date" id="phday" value="${ph.day}" max="${todayPK()}">
+    ${ph.day < todayPK() ? `<button class="btn ghost sm" data-phday="${shift(1)}">Next day ›</button><button class="btn ghost sm" data-phday="${todayPK()}">Today</button>` : ''}<button class="btn ghost sm" data-phday="${ph.day}">↻ Refresh</button></div>
+  ${ph.busy && !ph.rows ? '<div class="empty">Loading…</div>' : rows.length ? `<div class="phgrid">${rows.map(({ e, o }) => `<div class="phc">
+    <div class="phimg">${img(e.photo_path)}</div>
+    <div class="phi"><div class="tlc-1"><b>${hm(e.created_at)}</b>${o ? `<span class="tlc-o">${esc(o.code)}</span>` : ''}</div>
+      ${o ? `<div class="phcu">${esc(o.customer)} · ${esc(o.city || '')}${o.route ? ' · ' + (RT[o.route] || '') : ''}</div>` : ''}
+      <div class="tlc-2">${evLabel(e)}</div>${e.actor_name ? `<div class="tlc-3">by ${esc(e.actor_name)}</div>` : ''}
+      ${o ? `<button class="btn ghost sm" data-open="${o.id}">Order details</button>` : ''}</div></div>`).join('')}</div>
+    <p class="meta">${rows.length} photos / videos</p>` : '<div class="empty">No photos on this day</div>'}</section>`;
+}
+
+// ---------- Sheets ----------
+const pane = $('pane'), sheet = $('sheet');
+// Phone Back button: closes the photo, then the open sheet, then goes to the previous tab — never leaves the app by surprise
+let skipPop = 0;
+const open = h => { if (!sheet.classList.contains('on')) history.pushState({ m: 'sheet' }, ''); pane.innerHTML = h; sheet.classList.add('on'); hydrate(pane); pendRestore(); };
+const close = () => { if (!sheet.classList.contains('on')) return; sheet.classList.remove('on'); if (history.state?.m === 'sheet') { skipPop++; history.back(); } };
+window.addEventListener('popstate', ev => {
+  if (skipPop) { skipPop--; return; }
+  const v = $('viewer');
+  if (v?.classList.contains('on')) { v.classList.remove('on'); v.innerHTML = ''; return; }
+  if (sheet.classList.contains('on')) { sheet.classList.remove('on'); return; }
+  if (ev.state?.sec && ev.state.sec !== sec) { sec = ev.state.sec; render(); }
+});
+const pickBtns = (id, kind) => `<div class="pickrow"><button type="button" class="btn sky" data-pickcam="${id}">📷 ${kind === 'video' ? 'Record video' : 'Take photo'}</button><button type="button" class="btn ghost" data-pickgal="${id}">🖼 From gallery</button></div><span class="pickname meta" id="${id}n"></span>`;
+// photos pile up: each Take photo / From gallery adds to the list (many photos per step)
+const pend = {}, pendKey = {}; let pendBusy = 0;
+// which order + step the open sheet is for (so photos already taken survive the phone reloading the page)
+const sheetKey = id => { const b = pane.querySelector('.acts [data-saveqcm],.acts [data-saveslip],.acts [data-savedel],.acts [data-saveadel],.acts [data-savepack]'); if (!b) return null;
+  const [k, v] = Object.entries(b.dataset).find(([k]) => k.startsWith('save')) || []; return k ? `pp:${k}:${v}:${id}` : null; };
+const pendSave = id => { try { if (pendKey[id]) localStorage.setItem(pendKey[id], JSON.stringify((pend[id] || []).filter(x => x.path).map(x => ({ path: x.path, type: x.type })))); } catch (_) {} };
+const pendClear = id => { try { if (pendKey[id]) localStorage.removeItem(pendKey[id]); } catch (_) {} };
+function pendRestore() { for (const id of Object.keys(pend)) { if (!$(id)) continue; pendKey[id] = sheetKey(id);
+  try { const old = JSON.parse(localStorage.getItem(pendKey[id]) || '[]'); if (old.length) { pend[id] = old.map(x => ({ ...x, url: null })); showPend(id);
+    old.forEach((x, i) => x.type.startsWith('image/') && sb.storage.from('photos').createSignedUrl(x.path, 3600).then(({ data }) => { if (data && pend[id][i]) { pend[id][i].url = data.signedUrl; showPend(id); } })); } } catch (_) {} } }
+async function pickFiles(id, files, many) {
+  if (!many) pend[id] = [];
+  for (const f of files) {
+    const it = { path: null, type: f.type || '', url: URL.createObjectURL(f), busy: true }; pend[id].push(it); pendBusy++; showPend(id);
+    const folder = (pendKey[id] || '').split(':')[2] || 'misc';
+    try { it.path = await uploadFile(f, folder); } catch (e) { toast('Upload failed: ' + (e.message || e)); } finally { pendBusy--; it.busy = false; }
+    if (!it.path) pend[id].splice(pend[id].indexOf(it), 1);
+    showPend(id); pendSave(id);
+  }
+}
+const photoField = (label = 'Photo', id = 'ph', accept = 'image/*') => { pend[id] = []; pendKey[id] = null;
+  return `<div class="field">${label}${accept.startsWith('image') ? ' <span class="meta">(add as many as you need)</span>' : ''}<input type="file" accept="${accept}" id="${id}" hidden${accept.startsWith('image') ? ' multiple' : ''}>${pickBtns(id, accept.startsWith('video') ? 'video' : 'photo')}</div><div class="pstrip" id="${id}s"></div>`; };
+function showPend(id) {
+  const box = $(id + 's'); if (!box) return;
+  box.innerHTML = (pend[id] || []).map((f, i) => `<span class="pthumb${f.type.startsWith('image/') ? '' : ' vid'}${f.busy ? ' up' : ''}">${f.type.startsWith('image/') ? (f.url ? `<img src="${f.url}" alt="">` : '📷') : '▶ Video'}${f.busy ? '<em>Uploading…</em>' : `<button type="button" data-unpick="${id}:${i}">✕</button>`}</span>`).join('');
+  const n = (pend[id] || []).length, up = (pend[id] || []).filter(x => x.busy).length;
+  if ($(id + 'n')) $(id + 'n').textContent = n ? `✓ ${n - up} saved${up ? ` · ${up} uploading…` : ''}${n - up ? ' — tap again to add more' : ''}` : '';
+}
+const radios = (name, map, sel) => `<div class="opts">${Object.entries(map).map(([k, n]) => `<label class="opt"><input type="radio" name="${name}" value="${esc(k)}" ${k === sel ? 'checked' : ''}>${esc(n)}</label>`).join('')}</div>`;
+const val = name => pane.querySelector(`[name=${name}]:checked`)?.value;
+const back = '<button class="btn ghost" data-close>Back</button>';
+
+async function detail(o) {
+  open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3><p class="meta">Loading history…</p>`);
+  const { data: ev } = await sb.from('order_events').select('*').eq('order_id', o.id).order('created_at');
+  const a = [];
+  if (['owner', 'manager', 'packing'].includes(me.role) && !o.blocked && !['new', 'cancelled'].includes(o.stage) && (isAdmin() || !['delivered', 'returned'].includes(o.stage))) a.push(`<button class="btn ghost" data-undo="${o.id}">↶ Undo last step</button>`);
+  if (isAdmin() && (needTk(o) || o.tracking) && (needTk(o) || (o.tracking && ['postex', 'leopards', 'local'].includes(o.route)))) a.push(`<button class="btn ${needTk(o) ? 'sky' : 'ghost'}" data-addtk="${o.id}">${o.tracking ? 'Change tracking' : 'Add tracking'}</button>`);
+  if (isAdmin()) {
+    if (['new', 'printed', 'packed', 'ready', 'dispatched', 'delivered'].includes(o.stage) && !o.blocked) a.push(`<button class="btn ${o.stage === 'packed' ? 'sky' : 'ghost'}" data-route="${o.id}">${o.route ? 'Change route' : o.stage === 'packed' ? 'Set route' : 'Plan route'}</button>`);
+    if (o.stage === 'ready' && o.route === 'leopards') a.push(`<button class="btn sky" data-book="${o.id}">Book: tracking + slip</button>`);
+    if (o.stage === 'ready' && o.route === 'postex') a.push(`<button class="btn sky" data-pxhand="${o.id}">Handed to PostEx</button>`);
+    if (['new', 'printed', 'packed', 'ready', 'dispatched'].includes(o.stage) && !(o.route === 'pickup' && o.stage === 'ready')) a.push(`<button class="btn sky" data-admindel="${o.id}">Mark delivered</button>`);
+    if (o.stage === 'dispatched') a.push(`<button class="btn ghost" data-do="returned" data-note="Parcel returned" data-id="${o.id}">Returned</button>`);
+    if (o.blocked) a.push(`<button class="btn sky" data-unblock="${o.id}">Release hold</button>`);
+    if (o.stage === 'new') a.push(o.stock_status === 'short' ? `<button class="btn sky" data-arrived="${o.id}">Item arrived</button>` : `<button class="btn ghost" data-short="${o.id}">Item short</button>`);
+    a.push(`<button class="btn ghost" data-flags="${o.id}">${o.urgent ? 'Urgent / note' : 'Mark urgent / note'}</button>`, `<button class="btn ghost" data-edit="${o.id}">Edit order</button>`);
+    if (o.route === 'pickup' && o.stage === 'ready') a.push(`<button class="btn sky" data-deliver="${o.id}">Customer collected</button>`);
+    if (!['delivered', 'returned', 'cancelled'].includes(o.stage)) a.push(`<button class="btn ghost" data-do="cancelled" data-note="Order cancelled" data-id="${o.id}">Cancel order</button>`);
+  }
+  a.push(`<button class="btn ghost" data-msg="${o.id}">Message</button>`);
+  if (!o.blocked && !['delivered', 'returned', 'cancelled'].includes(o.stage)) a.push(`<button class="btn hotb" data-block="${o.id}">${isAdmin() ? 'Put on hold' : 'Report problem'}</button>`);
+  const label = e => e.kind === 'msg' ? 'Message' : e.kind === 'note' ? esc(e.note) : e.kind === 'block' ? 'On hold / problem: ' + esc(e.note) : e.kind === 'unblock' ? 'Hold released' : e.kind === 'route' ? 'Route set' : ST[e.stage] || e.kind;
+  open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3>
+  ${o.stage !== 'cancelled' ? jStrip(o, ev) : ''}
+  <div class="row"><span class="pill">${CH[o.channel] || o.channel}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}${track(o)}${isAdmin() ? `<span class="sp amt">${amt(o)}</span>` : ''}</div>
+  <p class="meta" style="margin:8px 0 0">${isAdmin() ? (o.cod ? 'COD' : 'Online') + ' · ' : ''}${esc(o.city)}${o.phone ? ' · <a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a>' : ''}${o.address ? '<br>' + esc(o.address) : ''}<br><span style="white-space:pre-line">${esc(o.items)}</span>
+  ${o.route ? `<br>Route: ${RT[o.route]}${o.courier_service ? ' · ' + esc(o.courier_service) : ''}${o.courier_discount ? ' · discounted' : ''}${isAdmin() && o.tracking ? ' · Tracking: ' + esc(o.tracking) : ''}${isAdmin() && o.ship_charge ? ' · charges ' + rs(o.ship_charge) : ''}` : ''}
+  ${o.pay_method && isAdmin() ? `<br>Payment on delivery: ${PAY[o.pay_method]}${o.collected ? ' ' + rs(o.collected) : ''}` : ''}</p>
+  <div class="cpbar">${[['📋 Copy all', [o.customer, o.phone, o.address, o.city].filter(Boolean).join('\n')], ['Name', o.customer], ['Phone', o.phone], ['Address', [o.address, o.city].filter(Boolean).join(', ')]].filter(x => x[1]).map(([n, v]) => `<button class="btn ghost sm" data-copy="${esc(v)}">${n}</button>`).join('')}</div>
+  ${o.pack_check ? `<p class="meta">Packing: ${esc(o.pack_check)}${o.slip_on ? ' · slip on' : ''}</p>` : ''}
+  ${o.instructions ? `<p class="meta"><b>Note:</b> ${esc(o.instructions)}</p>` : ''}
+  ${o.stock_status === 'short' ? `<p class="warn">Waiting for item${o.wait_from ? ' from ' + esc(o.wait_from) : ''}: ${esc(o.wait_note)}</p>` : ''}
+  ${o.blocked ? `<p class="warn">Problem: ${esc(o.block_reason)}${o.block_note ? ' (' + esc(o.block_note) + ')' : ''}</p>` : ''}
+  ${o.slip_path ? `<p class="meta">Booking slip:</p>${img(o.slip_path)}` : ''}
+  ${isAdmin() && o.route === 'leopards' ? waButtons(o) : ''}
+  <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${esc(e.actor_name || '')} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}</li>`).join('')}</ul>
+  <div class="acts">${a.join('')}</div><div class="foot"><button class="btn ghost wide" data-close>Close</button></div>`);
+}
+function routeSheet(o) {
+  open(`<h3>${esc(o.code)}: choose route</h3><p class="meta">${esc(o.city)} · ${amt(o)} · ${o.cod ? 'COD' : 'Online'}</p>
+  <div class="opts">${Object.entries(RT).map(([k, n]) => `<label class="opt"><input type="radio" name="rt" value="${k}">${n}</label>`).join('')}</div>
+  <p class="warn" id="rw" hidden></p>
+  <div id="svf" hidden><label class="field">Leopards service<select id="sv">${SERVICES.map(s => `<option>${s}</option>`).join('')}</select></label>
+  <label class="opt"><input type="checkbox" id="disc">Discounted</label></div>
+  <label class="field" id="tkf" hidden>Tracking number<input type="text" id="tk" placeholder="Can be added later"></label>
+  <div class="acts"><button class="btn sky" data-saveroute="${o.id}">Confirm</button>${back}</div>`);
+  pane.querySelectorAll('[name=rt]').forEach(r => r.addEventListener('change', () => {
+    const v = r.value; let msg = '';
+    if (v === 'postex' && !o.cod) msg = 'This order is paid. Online orders usually go via Leopards.';
+    if (v === 'postex' && o.amount > COD_LIMIT) msg = `COD is above ${rs(COD_LIMIT)}. Check the PostEx limit.`;
+    if (v === 'leopards' && o.cod) msg = 'This is a COD order. COD usually goes via PostEx.';
+    if (['rider', 'local'].includes(v) && !/karachi/i.test(o.city || '')) msg = 'This order is outside Karachi.';
+    $('rw').textContent = msg; $('rw').hidden = !msg; $('tkf').hidden = v !== 'postex'; $('svf').hidden = v !== 'leopards';
+  }));
+}
+function blockSheet(o, list, title, btn) {
+  const adm = isAdmin() && !list;
+  list = list || (holdR.length ? holdR.map(r => r.label) : REASONS);
+  title = title || (adm ? 'why put it on hold?' : "what's the problem?"); btn = btn || (adm ? 'Put on hold' : 'Report problem');
+  open(`<h3>${esc(o.code)}: ${title}</h3><div class="opts">${list.map(r => `<label class="opt"><input type="radio" name="rs" value="${esc(r)}">${esc(r)}</label>`).join('')}</div>
+  ${adm ? '<label class="field">Or write a new reason (it will be added to the list)<input type="text" id="nhr"></label>' : ''}
+  <label class="field">More details (optional)<input type="text" id="bn"></label>
+  <div class="acts"><button class="btn hotb" data-saveblock="${o.id}">${btn}</button>${back}</div>`);
+}
+function editSheet(o) {
+  open(`<h3>Edit ${esc(o.code)}</h3>
+  <label class="field">Customer name<input type="text" id="ecu" value="${esc(o.customer)}"></label>
+  <label class="field">Amount (Rs)<input type="number" id="eam" inputmode="numeric" value="${Number(o.amount) > 0 ? Number(o.amount) : ''}"></label>
+  <div class="opts"><label class="opt"><input type="radio" name="epay" value="cod" ${o.cod ? 'checked' : ''}>COD</label><label class="opt"><input type="radio" name="epay" value="paid" ${o.cod ? '' : 'checked'}>Online (advance / bank)</label></div>
+  <label class="field">Phone<input type="tel" id="eph" value="${esc(o.phone)}"></label>
+  <label class="field">City / area<input type="text" id="eci" value="${esc(o.city)}"></label>
+  <label class="field">Address<input type="text" id="ead" value="${esc(o.address)}"></label>
+  <label class="field">Items<textarea id="eit" rows="4">${esc(o.items)}</textarea></label>
+  <div class="acts"><button class="btn sky" data-saveedit="${o.id}">Save</button>${back}</div>`);
+}
+function addSheet() {
+  const known = [...new Map(orders.filter(o => o.customer).map(o => [o.customer.trim().toLowerCase(), o])).values()];
+  open(`<h3>New order</h3>
+  <label class="field">Company<select id="nch">${Object.entries(CH).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
+  <label class="field">Order no (optional, e.g. 8526)<input type="text" id="nno" inputmode="numeric"></label>
+  <label class="field">Customer name (old customers fill in by themselves)<input type="text" id="ncu" list="custs" autocomplete="off"></label>
+  <datalist id="custs">${known.map(o => `<option value="${esc(o.customer)}">${esc(o.city || '')}</option>`).join('')}</datalist>
+  <label class="field">Phone<input type="tel" id="nph"></label>
+  <label class="field">City / area<input type="text" id="nci" value="Karachi"></label>
+  <label class="field">Address<input type="text" id="nad"></label>
+  <label class="field">Amount (Rs) — leave empty if invoice not made yet<input type="number" id="nam" inputmode="numeric"></label>
+  <div class="opts"><label class="opt"><input type="radio" name="pay" value="cod" checked>COD</label><label class="opt"><input type="radio" name="pay" value="paid">Online (advance / bank)</label></div>
+  <label class="field">Items to send (one per line)<textarea id="nit" rows="4"></textarea></label>
+  <label class="field">Note for Saeed (optional, e.g. "add to Malik Hamail parcel", "Leopards overnight")<input type="text" id="nins"></label>
+  <label class="field">Route (optional — can be set later)<select id="nrt"><option value="">Decide later</option>${Object.entries(RT).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
+  <label class="field" id="nsvf" hidden>Leopards service<select id="nsv">${SERVICES.map(x => `<option>${x}</option>`).join('')}</select></label>
+  <label class="opt"><input type="checkbox" id="nurg">Urgent</label>
+  <p class="warn" id="aw" hidden>Customer name is required.</p>
+  <div class="acts"><button class="btn sky" data-saveadd>Add order</button>${back}</div>`);
+  $('ncu').addEventListener('change', () => { const o = known.find(k => k.customer.trim().toLowerCase() === $('ncu').value.trim().toLowerCase()); if (!o) return;
+    if (!$('nph').value) $('nph').value = o.phone || ''; if (!$('nad').value) $('nad').value = o.address || ''; if (o.city) $('nci').value = o.city; toast('Filled from earlier order ' + o.code); });
+}
+function taskSheet() {
+  const dl = `<datalist id="places">${PLACES.map(p => `<option value="${p}">`).join('')}</datalist>`;
+  open(`<h3>New rider task</h3>${radios('tk', TK, 'delivery')}
+  <label class="field">What to do<input type="text" id="tt" placeholder="e.g. 2 candles Samira ki, Asif se lena"></label>
+  <div class="row"><label class="field" style="flex:1">From<input type="text" id="tf" list="places"></label><label class="field" style="flex:1">To<input type="text" id="tto" list="places"></label></div>${dl}
+  <label class="field">Phone (optional)<input type="tel" id="tph"></label>
+  <label class="field">Details (address, items, instructions)<textarea id="tdt" rows="3"></textarea></label>
+  ${radios('tc', { none: 'No payment', cash: 'Collect cash', cheque: 'Collect cheque' }, 'none')}
+  <label class="field">Cash amount (Rs)<input type="number" id="tam" inputmode="numeric"></label>
+  <label class="field">When (e.g. morning, after 3:30, before 11)<input type="text" id="tw"></label>
+  <label class="field">Day<input type="date" id="td" value="${todayPK()}"></label>
+  <label class="opt"><input type="checkbox" id="tu">Urgent</label>
+  ${photoField('Attachment: invoice, address screenshot (optional)', 'tat', 'image/*,application/pdf')}
+  <div class="acts"><button class="btn sky" data-savetask>Send to rider</button>${back}</div>`);
+}
+function cashSheet(k) {
+  const title = { expense: 'Add expense', handover: 'Cash given', received: isAdmin() ? 'Cash given to rider' : 'Cash received' }[k];
+  open(`<h3>${title}</h3><label class="field">Amount (Rs)<input type="number" id="camt" inputmode="numeric"></label>
+  ${k === 'expense' ? `${radios('cat', Object.fromEntries(EXP.map(e => [e, e])), 'Petrol')}<label class="field">What for (details)<input type="text" id="cnote"></label>
+    ${photoField('Bill / slip photo (required)')}<label class="opt"><input type="checkbox" id="noslip">No slip available</label><label class="field" id="nsf" hidden>Why no slip?<input type="text" id="nsr" placeholder="e.g. petrol pump gave no receipt"></label>`
+  : k === 'handover' ? `${radios('to', { 'Raheel Bhai': 'Raheel Bhai', 'Rameez': 'Rameez' }, 'Raheel Bhai')}<label class="field">Note (optional)<input type="text" id="cnote"></label>`
+  : `${radios('to', { 'Raheel Bhai': 'Raheel Bhai', 'Rameez': 'Rameez' }, isAdmin() ? me.display_name : 'Raheel Bhai')}<label class="field">Note (optional)<input type="text" id="cnote"></label>`}
+  <div class="acts"><button class="btn sky" data-savecash="${k}">Save</button>${back}</div>`);
+  if ($('noslip')) $('noslip').addEventListener('change', e => { $('nsf').hidden = !e.target.checked; });
+}
+function payChoice(def, amount) {
+  return `${radios('pm', PAY, def)}<label class="field">Cash received (Rs)<input type="number" id="amt" inputmode="numeric" value="${amount || 0}"></label>`;
+}
+function bookSheet(p, courier) {
+  open(`<h3>Book: ${esc(p.customer)}</h3><p class="meta">${esc(p.code)} · ${esc(p.city || '')} · ${esc(p.courier_service || p.service || '')}${(p.courier_discount || p.discounted) ? ' · discounted' : ''}</p>
+  ${photoField('Slip photo — tracking and charges fill in by themselves', 'slip')}
+  <p class="meta" id="scanst"></p>
+  <label class="field">Tracking number (optional — can add later)<input type="text" id="btk" autocapitalize="characters" value="${esc(p.tracking || '')}"></label>
+  <label class="field">Charges paid (Rs)<input type="number" id="bch" inputmode="numeric"></label>
+  <div class="acts"><button class="btn sky" data-savebook="${p.id}">Save booking</button>${back}</div>`);
+  $('slip').addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
+    const st = m => { if ($('scanst')) $('scanst').textContent = m; };
+    st('Reading slip… (first time can take 20 seconds)');
+    const r = await scanSlip(file, st);
+    if (r.tracking && $('btk')) $('btk').value = r.tracking;
+    if (r.charge && $('bch')) $('bch').value = r.charge;
+    st(r.tracking || r.charge ? 'Check the numbers below before saving.' : 'Could not read the slip. Please type the numbers.');
+  });
+}
+
+// ---------- Events ----------
+document.addEventListener('click', async e => {
+  const vw = e.target.closest('[data-view],[data-vclose],[data-vshare]');
+  if (vw) { e.preventDefault(); e.stopPropagation();
+    if (vw.dataset.vclose !== undefined) { if (history.state?.m === 'viewer') history.back(); else { $('viewer').classList.remove('on'); $('viewer').innerHTML = ''; } }
+    else if (vw.dataset.vshare) await shareFile(vw.dataset.vshare);
+    else await openViewer(vw.dataset.view);
+    return; }
+  const t = e.target.closest('button, tr[data-rday], tr[data-rmch], [data-open]'); if (!t) { if (e.target === sheet) close(); return; }
+  const d = t.dataset;
+  if (d.sec) { if (d.sec !== sec) history.pushState({ m: 'sec', sec: d.sec }, ''); sec = d.sec; render(); }
+  else if (d.tab) { tab = d.tab; render(); }
+  else if (d.wzone) { wzone = d.wzone; render(); }
+  else if (d.wtab) { wtab = d.wtab; render(); window.scrollTo(0, 0); }
+  else if (d.wsrc) { wsrc = d.wsrc; render(); }
+  else if (d.otile) { otile = otile === d.otile && d.otile !== 'all' ? 'all' : d.otile; opage = 0; render(); }
+  else if (d.ofch) { of.ch = of.ch === d.ofch ? 'all' : d.ofch; opage = 0; render(); }
+  else if (d.phz) { ph.z = d.phz; render(); }
+  else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
+  else if (d.tlz) { tl.z = d.tlz; render(); }
+  else if (d.unpick) { const [id, i] = d.unpick.split(':'); pend[id]?.splice(Number(i), 1); showPend(id); pendSave(id); }
+  else if (d.tlday) { tl.day = d.tlday; tl.rows = null; render(); }
+  else if (d.copy !== undefined) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Copied'); } catch { toast('Could not copy'); } }
+  else if (d.ohider !== undefined) { ohideR = !ohideR; try { localStorage.setItem('ohideR', ohideR ? '1' : '0'); } catch {} opage = 0; render(); }
+  else if (d.ohide !== undefined) { ohide = !ohide; try { localStorage.setItem('ohide', ohide ? '1' : '0'); } catch {} opage = 0; render(); }
+  else if (d.ozone) { ozone = d.ozone; opage = 0; render(); }
+  else if (d.ofrt) { of.rt = of.rt === d.ofrt ? 'all' : d.ofrt; opage = 0; render(); }
+  else if (d.oclear !== undefined) { ozone = 'all'; otile = 'all'; of = { ch: 'all', rt: 'all', q: '' }; opage = 0; render(); }
+  else if (d.opg) { opage += d.opg === 'next' ? 1 : -1; render(); window.scrollTo(0, 0); }
+  else if (d.holdr !== undefined) holdReasonsSheet();
+  else if (d.addhr !== undefined) { const v = $('nhr').value.trim(); if (!v) return toast('Write the reason'); t.disabled = true; if (await rpc('add_hold_reason', { p_label: v }, 'Reason added')) holdReasonsSheet(); }
+  else if (d.rmhr) { if (await rpc('remove_hold_reason', { p_id: Number(d.rmhr) }, 'Reason removed')) holdReasonsSheet(); }
+  else if (d.ksub) { ksub = d.ksub; render(); }
+  else if (d.lsub) { lsub = d.lsub; render(); }
+  else if (d.hstep) { hstep = d.hstep; render(); }
+  else if (d.msub) { msub = d.msub; render(); }
+  else if (d.rmch) { sec = 'more'; msub = 'all'; tab = 'all'; f = { ch: d.rmch, st: 'all', rt: 'all', q: '' }; render(); }
+  else if (d.rday) { rday = d.rday; rview = 'day'; rsub = 'sum'; load(); }
+  else if (d.rback !== undefined) { rview = 'list'; rday = todayPK(); load(); }
+  else if (d.rsub) { rsub = d.rsub; render(); }
+  else if (d.flow) { tab = 'all'; f.st = f.st === d.flow ? 'all' : d.flow; render(); }
+  else if (d.st) { f.st = 'all'; render(); }
+  else if (d.ch) { f.ch = d.ch; render(); }
+  else if (d.rt) { f.rt = d.rt; render(); }
+  else if (d.open) detail(find(d.open));
+  else if (d.close !== undefined) close();
+  else if (d.route) routeSheet(find(d.route));
+  else if (d.saveroute) { const v = val('rt'); if (!v) return toast('Choose a route');
+    await rpc('set_route', { p_order: Number(d.saveroute), p_route: v, p_tracking: $('tk').value.trim(), p_service: v === 'leopards' ? $('sv').value : null, p_discount: v === 'leopards' && $('disc').checked }, 'Route set'); }
+  else if (d.addtk) { const o = find(d.addtk);
+    open(`<h3>${esc(o.code)}: tracking number</h3><p class="meta">${esc(o.customer)} · ${o.route ? RT[o.route] : ''}</p>
+    <label class="field">Tracking number<input type="text" id="atk" autocapitalize="characters" value="${esc(o.tracking || '')}"></label>
+    <div class="acts"><button class="btn sky" data-saveatk="${o.id}">Save</button>${back}</div>`); setTimeout(() => $('atk')?.focus(), 50); }
+  else if (d.saveatk) { const tk = $('atk').value.trim(); if (!tk) return toast('Enter the tracking number'); t.disabled = true;
+    if (!await rpc('add_tracking', { p_order: Number(d.saveatk), p_tracking: tk }, 'Tracking saved')) t.disabled = false; }
+  else if (d.pxhand && !isAdmin()) { t.disabled = true; if (!await rpc('postex_handed', { p_order: Number(d.pxhand), p_tracking: null }, 'Handed to PostEx')) t.disabled = false; }
+  else if (d.pxhand) { const o = find(d.pxhand);
+    open(`<h3>${esc(o.code)}: handed to PostEx</h3><p class="meta">${esc(o.customer)} · ${esc(o.city || '')} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
+    <label class="field">Tracking number (optional — can add later)<input type="text" id="pxt" autocapitalize="characters" value="${esc(o.tracking || '')}"></label>
+    <div class="acts"><button class="btn sky" data-savepx="${o.id}">Save</button>${back}</div>`); }
+  else if (d.savepx) { const tk = $('pxt').value.trim(); t.disabled = true;
+    if (!await rpc('postex_handed', { p_order: Number(d.savepx), p_tracking: tk }, 'Handed to PostEx')) t.disabled = false; }
+  else if (d.undo) { $('toast').classList.remove('on'); await rpc('undo_step', { p_order: Number(d.undo) }, 'Step undone'); }
+  else if (d.do) await rpc('move_order', { p_order: Number(d.id), p_stage: d.do, p_note: d.note || null }, 'Updated');
+  else if (d.allprinted) { t.disabled = true; let n = 0; for (const id of d.allprinted.split(',')) { const { error } = await sb.rpc('move_order', { p_order: Number(id), p_stage: 'printed', p_note: 'Order slip printed', p_photo: null, p_collected: null, p_pay: null }); if (!error) n++; } toast(`${n} orders marked printed`); await load(); }
+  else if (d.qci) { const o = find(d.qci), lines = String(o.items || '').split('\n').map(x => x.trim()).filter(Boolean);
+    open(`<h3>${esc(o.code)}: QC items</h3><p class="meta">Tick each item after you check it against the order (item, size, quantity)</p>
+    <div class="opts">${lines.map(l => `<label class="opt"><input type="checkbox" class="pci">${esc(l)}</label>`).join('') || '<div class="empty">No item list. Ask the manager.</div>'}</div>
+    <div class="acts"><button class="btn sky" data-saveqci="${o.id}" data-total="${lines.length}">All items match</button>${back}</div>`); }
+  else if (d.saveqci) { const tot = Number(d.total), n = pane.querySelectorAll('.pci:checked').length;
+    if (n < tot) return toast(`Tick all items (${n} of ${tot})`); t.disabled = true;
+    await rpc('qc_items', { p_order: Number(d.saveqci), p_checked: n, p_total: tot }, 'Items matched'); }
+  else if (d.qcm) { const o = find(d.qcm);
+    open(`<h3>${esc(o.code)}: QC photo / video</h3><p class="meta">Items on the scale (weight), quantity and labels clearly visible. A photo or a short video (under 30 seconds) is enough.</p>
+    ${photoField('Photo')}${photoField('Video', 'vid', 'video/*')}
+    <div class="acts"><button class="btn sky" data-saveqcm="${o.id}">Save</button>${back}</div>
+    <div class="skipbox"><b>Or skip photo / video</b><p class="meta">Why is it being skipped?</p>
+    <div class="opts">${['Raheel Bhai said to skip', 'Rameez Bhai said to skip', 'Skipped myself'].map((r, i) => `<label class="opt"><input type="radio" name="qskip" value="${r}">${r}</label>`).join('')}</div>
+    <div class="acts"><button class="btn ghost" data-skipqcm="${o.id}">Skip</button></div></div>`); }
+  else if (d.skipqcm) { const r = document.querySelector('input[name=qskip]:checked');
+    if (!r) return toast('Choose why it is skipped'); t.disabled = true;
+    await rpc('qc_skip', { p_order: Number(d.skipqcm), p_reason: r.value }, 'QC photo / video skipped'); }
+  else if (d.saveqcm) { if (!pend.ph?.length && !pend.vid?.length) return toast('Add a photo or a video');
+    t.disabled = true; t.textContent = `Uploading ${(pend.ph?.length || 0) + (pend.vid?.length || 0)}…`;
+    const [ps, v1] = await Promise.all([uploadAll('ph', d.saveqcm), upload('vid', d.saveqcm)]);
+    if (!ps.length && !v1) { t.disabled = false; t.textContent = 'Save'; return; }
+    if (ps.length > 1) await sb.rpc('add_photos', { p_order: Number(d.saveqcm), p_paths: ps.slice(1), p_note: 'QC photo (weight, quantity, items)' });
+    await rpc('qc_media', { p_order: Number(d.saveqcm), p_photo: ps[0] || null, p_video: v1 }, `QC saved (${ps.length} photo${ps.length === 1 ? '' : 's'}${v1 ? ' + video' : ''})`); }
+  else if (d.packd) { t.disabled = true; await rpc('pack_done', { p_order: Number(d.packd), p_photo: null }, 'Packed'); }
+  else if (d.pack) { const o = find(d.pack), lines = String(o.items || '').split('\n').map(x => x.trim()).filter(Boolean);
+    open(`<h3>${esc(o.code)}: pack and check</h3><p class="meta">Tick each item after you put it in the parcel</p>
+    <div class="opts">${lines.map((l, i) => `<label class="opt"><input type="checkbox" class="pci">${esc(l)}</label>`).join('') || '<div class="empty">No item list. Check with the manager.</div>'}</div>
+    ${photoField('Photo of all items before sealing (required)')}${photoField('Photo of sealed parcel (optional)', 'ph2')}
+    <div class="acts"><button class="btn sky" data-savepack="${o.id}" data-total="${lines.length}">Packed</button>${back}</div>`); }
+  else if (d.savepack) { const tot = Number(d.total), n = pane.querySelectorAll('.pci:checked').length;
+    if (n < tot) return toast(`Tick all items (${n} of ${tot} ticked)`); if (!pend.ph?.length) return toast('Take a photo of the items first');
+    t.disabled = true; const [p1, p2] = await Promise.all([upload('ph', d.savepack), upload('ph2', d.savepack)]);
+    if (!p1) { t.disabled = false; return; }
+    await rpc('pack_order', { p_order: Number(d.savepack), p_checked: n, p_total: tot, p_photo: p1, p_photo2: p2 }, 'Packed and checked'); }
+  else if (d.slip) { const o = find(d.slip); open(`<h3>${esc(o.code)}: label on every carton</h3><p class="meta">${esc(o.customer)} · ${esc(o.city)} · ${o.route ? RT[o.route] : 'route not set yet'}</p>${photoField('Photo of the parcel with label (optional)')}<div class="acts"><button class="btn sky" data-saveslip="${o.id}">Label is on</button>${back}</div>`); }
+  else if (d.saveslip) { t.disabled = true; const ps = await uploadAll('ph', d.saveslip), p = ps[0] || null; if (ps.length > 1) await sb.rpc('add_photos', { p_order: Number(d.saveslip), p_paths: ps.slice(1), p_note: 'Label on carton' }); await rpc('slip_done', { p_order: Number(d.saveslip), p_photo: p }, 'Label on — ready to ship'); }
+  else if (d.deliver) { const o = find(d.deliver); open(`<h3>${esc(o.code)}: collected</h3><p class="meta">${esc(o.customer)} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}${photoField()}<div class="acts"><button class="btn sky" data-savedel="${o.id}">Customer collected</button>${back}</div>`); }
+  else if (d.admindel) { const o = find(d.admindel), rider = RIDER_RT.includes(o.route);
+    const cashWho = rider ? `<div id="cw"><p class="meta" style="margin:8px 0 4px">Who has the cash?</p>${radios('cw', { rider: 'The rider (added to the rider\'s cash)', me: 'Received by me / office' }, 'rider')}</div>` : '';
+    open(`<h3>${esc(o.code)}: delivered</h3><p class="meta">${esc(o.customer)} · ${o.route ? RT[o.route] : 'Medium not set'} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
+    ${o.stage !== 'dispatched' ? `<p class="warn">Current stage is "${ST[o.stage]}". It will move straight to Delivered.</p>` : ''}
+    <p class="meta" style="margin:8px 0 4px">Payment</p>${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}${cashWho}
+    <label class="field">Note (optional)<input id="dnote" placeholder="e.g. rider confirmed, written in the notebook"></label>
+    ${photoField('Photo (optional)')}<div class="acts"><button class="btn sky" data-saveadel="${o.id}">Delivered</button>${back}</div>`); }
+  else if (d.saveadel) { t.disabled = true; const o = find(d.saveadel), pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0;
+    const direct = pm === 'cash' && RIDER_RT.includes(o.route) && val('cw') === 'me', p = await upload('ph', o.id), n = $('dnote').value.trim();
+    const note = ['Marked delivered by ' + (me.display_name || 'admin'), PAY[pm] + (a ? ' ' + rs(a) : '') + (direct ? ' (received directly, not with the rider)' : ''), n].filter(Boolean).join(' · ');
+    await rpc('move_order', { p_order: o.id, p_stage: 'delivered', p_note: note, p_photo: p, p_collected: direct ? null : a, p_pay: direct ? 'none' : pm }, 'Marked delivered'); }
+  else if (d.savedel) { t.disabled = true; const o = find(d.savedel), pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, p = await upload('ph', o.id);
+    await rpc('move_order', { p_order: o.id, p_stage: 'delivered', p_note: PAY[pm] + (a ? ' ' + rs(a) : ''), p_photo: p, p_collected: a, p_pay: pm }, 'Marked delivered'); }
+  // rider day
+  else if (d.arrive !== undefined) { t.disabled = true; const p = await getPos(); await rpc('rider_arrived', gp(p), 'Arrival time saved'); }
+  else if (d.startroute !== undefined) {
+    const os = [...document.querySelectorAll('.pick[data-o]:checked')].map(c => Number(c.dataset.o)), tsk = [...document.querySelectorAll('.pick[data-t]:checked')].map(c => Number(c.dataset.t));
+    if (!os.length && !tsk.length) return toast('Tick at least one parcel or task');
+    t.disabled = true; const p = await getPos();
+    await rpc('start_route', { p_orders: os, p_tasks: tsk, ...gp(p) }, 'Route started. Drive safe!'); }
+  else if (d.endroute !== undefined) { t.disabled = true; const p = await getPos(); await rpc('end_route', gp(p), 'Route finished'); }
+  else if (d.stop) { const o = find(d.stop); open(`<h3>${esc(o.code)}: delivered</h3><p class="meta">${esc(o.customer)} · ${esc(o.city)} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}${photoField('Photo: parcel at door, or payment screenshot')}<div class="acts"><button class="btn sky" data-savestop="${o.id}">Delivered</button>${back}</div>`); }
+  else if (d.savestop) { t.disabled = true; const pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, [ph, p] = await Promise.all([upload('ph', d.savestop), getPos()]);
+    await rpc('rider_stop', { p_order: Number(d.savestop), p_result: 'delivered', p_reason: null, p_collected: a, p_pay: pm, p_photo: ph, ...gp(p) }, 'Delivered'); }
+  else if (d.fail) blockSheet(find(d.fail), FAIL, 'why not delivered?', 'Save');
+  else if (d.hand) { const o = find(d.hand); open(`<h3>${esc(o.code)}: handed over</h3><label class="field">To whom (courier name / rickshaw no)<input type="text" id="hn"></label>${photoField()}<div class="acts"><button class="btn sky" data-savehand="${o.id}">Handed over</button>${back}</div>`); }
+  else if (d.savehand) { t.disabled = true; const [ph, p] = await Promise.all([upload('ph', d.savehand), getPos()]);
+    await rpc('rider_stop', { p_order: Number(d.savehand), p_result: 'handed', p_reason: $('hn').value.trim(), p_collected: null, p_pay: null, p_photo: ph, ...gp(p) }, 'Saved'); }
+  else if (d.tdone) { const k = findT(d.tdone); open(`<h3>Done: ${esc(k.title)}</h3>${payChoice(k.collect === 'cash' ? 'cash' : k.collect === 'cheque' ? 'cheque' : 'none', k.collect_amount || 0)}<label class="field">Note (optional)<input type="text" id="tn"></label>${photoField()}<div class="acts"><button class="btn sky" data-savetdone="${k.id}">Done</button>${back}</div>`); }
+  else if (d.savetdone) { t.disabled = true; const pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, [ph, p] = await Promise.all([upload('ph', 'tasks'), getPos()]);
+    await rpc('task_result', { p_task: Number(d.savetdone), p_ok: true, p_note: $('tn').value.trim(), p_collected: a, p_pay: pm, p_photo: ph, ...gp(p) }, 'Task done'); }
+  else if (d.tfail) { const k = findT(d.tfail); open(`<h3>Not done: ${esc(k.title)}</h3><div class="opts">${FAIL.map(r => `<label class="opt"><input type="radio" name="rs" value="${esc(r)}">${r}</label>`).join('')}</div><label class="field">Details<input type="text" id="bn"></label><div class="acts"><button class="btn hotb" data-savetfail="${k.id}">Save</button>${back}</div>`); }
+  else if (d.savetfail) { const v = val('rs'); if (!v) return toast('Choose a reason'); t.disabled = true; const p = await getPos();
+    await rpc('task_result', { p_task: Number(d.savetfail), p_ok: false, p_note: [v, $('bn').value.trim()].filter(Boolean).join(' · '), p_collected: null, p_pay: null, p_photo: null, ...gp(p) }, 'Saved'); }
+  else if (d.addtask !== undefined) taskSheet();
+  else if (d.savetask !== undefined) { const ti = $('tt').value.trim(); if (!ti) return toast('Write what the rider has to do'); t.disabled = true; const at = await upload('tat', 'tasks');
+    await rpc('add_task', { p_kind: val('tk'), p_title: ti, p_from: $('tf').value.trim(), p_to: $('tto').value.trim(), p_phone: $('tph').value.trim(), p_details: $('tdt').value.trim(), p_collect: val('tc'), p_amount: Number($('tam').value) || 0, p_urgent: $('tu').checked, p_when: $('tw').value.trim(), p_day: $('td').value || null, p_attach: at }, 'Task sent to rider'); }
+  else if (d.canceltask) await rpc('cancel_task', { p_task: Number(d.canceltask) }, 'Task cancelled');
+  else if (d.reopen) await rpc('reopen_task', { p_task: Number(d.reopen), p_day: todayPK() }, 'Task planned again');
+  // rider cash
+  else if (d.cash) cashSheet(d.cash);
+  else if (d.savecash) { const k = d.savecash, a = Number($('camt').value); if (!a) return toast('Enter amount');
+    if (k === 'expense' && !pend.ph?.length && !($('noslip').checked && $('nsr').value.trim())) return toast('Attach the slip photo, or tick "No slip" and write why');
+    t.disabled = true; const [ph, p] = await Promise.all([k === 'expense' ? upload('ph', 'slips-exp') : null, getPos()]);
+    await rpc('add_rider_cash', { p_kind: k, p_amount: a, p_category: k === 'expense' ? val('cat') : null, p_note: $('cnote').value.trim(), p_to: k === 'expense' ? null : val('to'), p_photo: ph, p_no_slip: k === 'expense' && $('noslip').checked ? $('nsr').value.trim() : null, p_lat: p.lat ?? null, p_lng: p.lng ?? null }, 'Saved'); }
+  else if (d.voidcash) { if (!confirm('Remove this cash entry?')) return; await rpc('void_rider_cash', { p_id: Number(d.voidcash) }, 'Entry removed'); }
+  // workshop
+  else if (d.stockok) await rpc('stock_check', { p_order: Number(d.stockok), p_ok: true, p_note: null, p_from: null, p_task: false }, 'Stock OK');
+  else if (d.short) { const o = find(d.short); open(`<h3>${esc(o.code)}: item short</h3><p class="meta" style="white-space:pre-line">${esc(o.items)}</p>
+    <label class="field">What is short?<input type="text" id="sn" placeholder="e.g. 20 eco 8 wicks"></label>${radios('wf', Object.fromEntries(WAIT_FROM.map(w => [w, w])), 'Godown')}
+    <label class="opt"><input type="checkbox" id="stk" checked>Ask the rider to bring it (Godown / Asif)</label>
+    <div class="acts"><button class="btn hotb" data-saveshort="${o.id}">Save</button>${back}</div>`); }
+  else if (d.saveshort) { const n = $('sn').value.trim(); if (!n) return toast('Write what is short');
+    await rpc('stock_check', { p_order: Number(d.saveshort), p_ok: false, p_note: n, p_from: val('wf'), p_task: $('stk').checked }, 'Saved. Manager can see it.'); }
+  else if (d.arrived) await rpc('item_arrived', { p_order: Number(d.arrived) }, 'Item received');
+  else if (d.printed) { const n = await rpc('print_file_done', { p_id: Number(d.printed) }); if (n !== false) toast(`Marked printed${n ? ` · ${n} orders moved to Printed` : ''}`); }
+  else if (d.msg) { const o = find(d.msg); open(`<h3>${esc(o.code)}: message</h3><p class="meta">Everyone who works on this order can see it</p><label class="field">Message / question<textarea id="mt" rows="3"></textarea></label>${photoField('Photo (optional)')}<div class="acts"><button class="btn sky" data-savemsg="${o.id}">Send</button>${back}</div>`); }
+  else if (d.savemsg) { t.disabled = true; const phs = await uploadAll('ph', d.savemsg), ph = phs[0] || null; if (phs.length > 1) await sb.rpc('add_photos', { p_order: Number(d.savemsg), p_paths: phs.slice(1), p_note: 'Photo' }); await rpc('add_note', { p_order: Number(d.savemsg), p_note: $('mt').value.trim(), p_photo: ph }, 'Sent'); }
+  else if (d.flags) { const o = find(d.flags); open(`<h3>${esc(o.code)}</h3><label class="opt"><input type="checkbox" id="fu" ${o.urgent ? 'checked' : ''}>Urgent (goes to the top for Saeed and the rider)</label><label class="field">Note for Saeed / rider<input type="text" id="fi" value="${esc(o.instructions || '')}"></label><div class="acts"><button class="btn sky" data-saveflags="${o.id}">Save</button>${back}</div>`); }
+  else if (d.saveflags) await rpc('set_order_flags', { p_order: Number(d.saveflags), p_urgent: $('fu').checked, p_instructions: $('fi').value }, 'Saved');
+  // labels
+  else if (d.addlabel !== undefined) { const cand = orders.filter(o => ['new', 'printed'].includes(o.stage)).sort(urgentFirst);
+    open(`<h3>Send labels to Saeed</h3><label class="field">Title<input type="text" id="lt" placeholder="e.g. PostEx 8514–8521"></label>${photoField('Label file (PDF or photo)', 'lf', 'application/pdf,image/*')}
+    <p class="meta">Which orders are in this file?</p><div class="opts">${cand.map(o => `<label class="opt"><input type="checkbox" class="lo" value="${o.id}">${esc(o.code)} · ${esc(o.customer)}</label>`).join('') || '<div class="empty">No new orders</div>'}</div>
+    <div class="acts"><button class="btn sky" data-savelabel>Send</button>${back}</div>`); }
+  else if (d.savelabel !== undefined) { const ti = $('lt').value.trim(); if (!ti || !$('lf').files[0]) return toast('Add a title and the file'); t.disabled = true;
+    const p = await upload('lf', 'labels'); if (!p) { t.disabled = false; return; }
+    await rpc('add_print_file', { p_title: ti, p_path: p, p_orders: [...pane.querySelectorAll('.lo:checked')].map(c => Number(c.value)) }, 'Sent to Saeed'); }
+  // Leopards
+  else if (d.book) bookSheet(find(d.book));
+  else if (d.cbook) bookSheet(cp.find(p => p.id === Number(d.cbook)), true);
+  else if (d.less10 !== undefined) { const v = Number($('bch').value); if (v) $('bch').value = Math.round(v * 0.9); }
+  else if (d.savebook) { const tk = $('btk').value.trim(); t.disabled = true;
+    const sp = await upload('slip', 'slips'); await rpc('courier_book', { p_order: Number(d.savebook), p_tracking: tk, p_charge: Number($('bch').value) || 0, p_slip: sp }, 'Booking saved'); }
+  else if (d.copytrack) { const o = find(d.copytrack); try { await navigator.clipboard.writeText(trackMsg(o)); toast('Message copied'); } catch { toast('Could not copy'); } }
+  else if (d.addpay !== undefined) open(`<h3>Payment to Altaf bhai</h3><label class="field">Amount (Rs)<input type="number" id="ya" inputmode="numeric"></label><label class="field">Note (optional)<input type="text" id="yn"></label><div class="acts"><button class="btn sky" data-savepay>Save</button>${back}</div>`);
+  else if (d.savepay !== undefined) await rpc('add_courier_payment', { p_amount: Number($('ya').value) || 0, p_note: $('yn').value.trim() }, 'Payment saved');
+  // problems
+  else if (d.block) blockSheet(find(d.block));
+  else if (d.saveblock) { const nv = $('nhr')?.value.trim(), v = nv || val('rs'); if (!v) return toast('Choose a reason'); const o = find(d.saveblock);
+    if (nv) await sb.rpc('add_hold_reason', { p_label: nv });
+    if (me.role === 'rider' && o.stage === 'dispatched') { t.disabled = true; const p = await getPos(); await rpc('rider_stop', { p_order: o.id, p_result: 'failed', p_reason: [v, $('bn').value.trim()].filter(Boolean).join(' · '), p_collected: null, p_pay: null, p_photo: null, ...gp(p) }, 'Saved'); }
+    else await rpc('report_problem', { p_order: o.id, p_reason: v, p_note: $('bn').value.trim() }, isAdmin() ? 'Order put on hold' : 'Problem reported'); }
+  else if (d.unblock) await rpc('resolve_problem', { p_order: Number(d.unblock), p_note: null }, 'Hold released');
+  // attendance, petty
+  else if (d.att) await rpc('mark_attendance', { p_person: Number(d.pid), p_kind: d.att }, d.att === 'in' ? 'Checked in' : 'Checked out');
+  else if (d.attfix) { const p = people.find(x => x.id === Number(d.attfix)); open(`<h3>Fix time: ${esc(p.name)}</h3><label class="field">Date<input type="date" id="fd" value="${todayPK()}"></label><label class="field">Check in<input type="time" id="fi"></label><label class="field">Check out<input type="time" id="fo"></label><div class="acts"><button class="btn sky" data-savefix="${p.id}">Save</button>${back}</div>`); }
+  else if (d.savefix) { const dd = $('fd').value, fi = $('fi').value, fo = $('fo').value; if (!dd || (!fi && !fo)) return toast('Enter a time');
+    if (fi) await sb.rpc('mark_attendance', { p_person: Number(d.savefix), p_kind: 'in', p_time: new Date(`${dd}T${fi}:00+05:00`).toISOString() });
+    if (fo) await sb.rpc('mark_attendance', { p_person: Number(d.savefix), p_kind: 'out', p_time: new Date(`${dd}T${fo}:00+05:00`).toISOString() });
+    toast('Saved'); close(); await load(); }
+  else if (d.addperson !== undefined) open(`<h3>Add person</h3><label class="field">Name<input type="text" id="pn"></label><div class="acts"><button class="btn sky" data-saveperson>Add</button>${back}</div>`);
+  else if (d.saveperson !== undefined) { const n = $('pn').value.trim(); if (!n) return; await rpc('add_person', { p_name: n }, 'Added'); }
+  else if (d.petty) { const k = d.petty; open(`<h3>${k === 'out' ? 'Petty expense' : 'Cash added to box'}</h3><label class="field">Amount (Rs)<input type="number" id="pa" inputmode="numeric"></label><label class="field">${k === 'out' ? 'What for (e.g. Chai)' : 'Note (optional)'}<input type="text" id="pnote" value="${k === 'out' ? 'Chai' : ''}"></label><div class="acts"><button class="btn sky" data-savepetty="${k}">Save</button>${back}</div>`); }
+  else if (d.savepetty) { const a = Number($('pa').value); if (!a) return toast('Enter amount'); await rpc('add_petty', { p_kind: d.savepetty, p_amount: a, p_note: $('pnote').value }, 'Saved'); }
+  // orders
+  else if (d.edit) editSheet(find(d.edit));
+  else if (d.saveedit) { const g = id => $(id).value.trim(); await rpc('edit_order', { p_order: Number(d.saveedit), p_customer: g('ecu'), p_phone: g('eph'), p_city: g('eci'), p_address: g('ead'), p_amount: Number(g('eam')) || 0, p_cod: val('epay') === 'cod', p_items: g('eit') }, 'Order updated'); }
+  else if (d.add !== undefined) addSheet();
+  else if (d.saveadd !== undefined) {
+    const g = id => $(id).value.trim(), cu = g('ncu'), am = Number(g('nam'));
+    if (!cu) { $('aw').hidden = false; return; }
+    t.disabled = true;
+    const { data: o, error } = await sb.rpc('add_order', { p_channel: g('nch'), p_customer: cu, p_phone: g('nph'), p_city: g('nci'), p_address: g('nad'), p_amount: am || 0, p_cod: val('pay') === 'cod', p_items: g('nit'), p_order_no: g('nno') });
+    if (error) { t.disabled = false; return toast(error.message); }
+    if (g('nrt')) await sb.rpc('set_route', { p_order: o.id, p_route: g('nrt'), p_tracking: null, p_service: g('nrt') === 'leopards' ? g('nsv') : null, p_discount: false });
+    if ($('nurg').checked || g('nins')) await sb.rpc('set_order_flags', { p_order: o.id, p_urgent: $('nurg').checked, p_instructions: g('nins') });
+    toast('Order added'); close(); await load();
+  }
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.type === 'file' && el.id in pend) { const add = [...el.files]; el.value = ''; if (!pendKey[el.id]) pendKey[el.id] = sheetKey(el.id); pickFiles(el.id, el.multiple ? add : add.slice(0, 1), el.multiple); }
+  else if (el.type === 'file' && $(el.id + 'n')) $(el.id + 'n').textContent = el.files[0] ? '✓ ' + el.files[0].name : '';
+  if (el.type === 'file' && $(el.id + 'v')) { const file = el.files[0], v = $(el.id + 'v'); if (file && file.type.startsWith('image/')) { v.src = URL.createObjectURL(file); v.hidden = false; } else v.hidden = true; }
+  if (el.id === 'nrt') $('nsvf').hidden = el.value !== 'leopards';
+  if (el.id === 'rday') { rday = el.value || todayPK(); load(); }
+});
+document.addEventListener('change', e => { if (e.target.id === 'tlday' && e.target.value) { tl.day = e.target.value; tl.rows = null; render(); } if (e.target.id === 'phday' && e.target.value) { ph.day = e.target.value; ph.rows = null; render(); } });
+document.addEventListener('input', e => { if (e.target.id === 'tlq') { tl.q = e.target.value; render(); return; } if (e.target.id === 'q') { f.q = e.target.value; render(); } else if (e.target.id === 'oq') { of.q = e.target.value; opage = 0; render(); } });
+document.addEventListener('change', e => { if (e.target.id === 'oper') { oper = Number(e.target.value); opage = 0; render(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pickcam],[data-pickgal]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+  const inp = $(b.dataset.pickcam || b.dataset.pickgal); if (!inp) return;
+  if (b.dataset.pickcam) inp.setAttribute('capture', 'environment'); else inp.removeAttribute('capture');
+  inp.click();
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+
+start();
+}
+
+// ---------- Install as an app ----------
+let installEvt = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; $('installBar')?.remove(); toast('App installed — open it from your home screen'); });
+function showInstall() {
+  if ($('installBar') || matchMedia('(display-mode: standalone)').matches) return;
+  const b = document.createElement('div'); b.id = 'installBar';
+  b.innerHTML = '<span>📲 Install PCS Ops as an app on this phone</span><button class="btn sky sm" id="installGo">Install</button><button class="linkb" id="installNo">✕</button>';
+  document.body.appendChild(b);
+  $('installGo').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; b.remove(); };
+  $('installNo').onclick = () => b.remove();
+}

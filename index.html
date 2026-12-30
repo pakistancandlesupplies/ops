@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1e3a8a">
+<title>PCS Operations</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=20261229j">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <h1>PCS Operations</h1>
+  <p class="meta">Sign in with your company account.</p>
+  <form id="loginForm">
+    <label class="field">Username<input type="text" id="lu" autocomplete="username" autocapitalize="none" required></label>
+    <label class="field">Password<input type="password" id="lp" autocomplete="current-password" required></label>
+    <p class="err" id="lerr"></p>
+    <button class="btn sky wide" type="submit">Sign in</button>
+  </form>
+</div>
+<div id="shell" hidden>
+  <header class="top">
+    <h1>PCS Operations</h1>
+    <div class="who"><b id="whoName"></b><span id="whoRole" class="pill"></span><button class="linkb" id="refresh">Refresh</button><button class="linkb" id="logout">Sign out</button></div>
+  </header>
+  <main id="app"></main>
+</div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="pane" id="pane"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js?v=20261229j"></script>
+</body>
+</html>
