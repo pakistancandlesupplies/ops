@@ -500,6 +500,9 @@ const selfDel = o => o.route === 'rider' && o.channel !== 'Daraz';
 // where the rider picks it up: our workshop (Saeed) or the candle department (Asif)
 const fromTag = o => o.channel === 'Candle' ? '<span class="src src-a">Asif</span>' : '<span class="src src-s">Saeed</span>';
 // when the parcel became ready for the rider (label put on at the workshop)
+// who did it: each person has their own colour in the Timeline and order history
+const WHO = { saeed: 'w-saeed', sohaib: 'w-sohaib', rameez: 'w-rameez', 'raheel bhai': 'w-raheel', raheel: 'w-raheel', shopify: 'w-shop' };
+const who = n => n ? `<span class="who ${WHO[String(n).toLowerCase()] || 'w-oth'}">${esc(n)}</span>` : '';
 const readyAt = o => { const t = o.slip_at || (o.stage === 'ready' ? o.stage_at : null); return t ? `<span class="rdy">Ready ${today(t) ? hm(t) : when({ created_at: t })}</span>` : ''; };
 const areaBtn = o => `<button class="areab${o.area ? '' : ' none'}" data-setarea="${o.id}">${o.area ? '📍 ' + esc(o.area) : '📍 Set area'}</button>`;
 const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not set'));
@@ -921,10 +924,10 @@ function renderTimeline() {
     ${tl.day < todayPK() ? `<button class="btn ghost sm" data-tlday="${shift(1)}">Next day ›</button><button class="btn ghost sm" data-tlday="${todayPK()}">Today</button>` : ''}
     <input id="tlq" placeholder="Filter: order, customer, person…" value="${esc(tl.q)}"><button class="btn ghost sm" data-tlday="${tl.day}">↻ Refresh</button></div>
   ${tl.busy && !tl.rows ? '<div class="empty">Loading…</div>' : rows.length ? `<div class="otw tld"><table class="otbl tltbl"><thead><tr><th>Time</th><th>Order</th><th>Customer</th><th>Medium</th><th>What happened</th><th>By</th></tr></thead><tbody>
-    ${rows.map(({ e, o }, i) => hourHead(rows, i, 1) + `<tr ${o ? `data-open="${o.id}"` : ''} class="${zoneCls(o)}${e.kind === 'block' ? ' tl-hot' : e.stage === 'delivered' ? ' tl-ok' : ''}"><td class="no">${hm(e.created_at)}</td><td>${o ? esc(o.code) : '<span class="mute">—</span>'}</td><td class="cu">${o ? esc(o.customer) : ''}</td><td>${medTag(o)}</td><td>${evLabel(e)}${e.photo_path ? ' 📷' : ''}</td><td class="mute">${esc(e.actor_name || '')}</td></tr>`).join('')}</tbody></table></div>
+    ${rows.map(({ e, o }, i) => hourHead(rows, i, 1) + `<tr ${o ? `data-open="${o.id}"` : ''} class="${zoneCls(o)}${e.kind === 'block' ? ' tl-hot' : e.stage === 'delivered' ? ' tl-ok' : ''}"><td class="no">${hm(e.created_at)}</td><td>${o ? esc(o.code) : '<span class="mute">—</span>'}</td><td class="cu">${o ? esc(o.customer) : ''}</td><td>${medTag(o)}</td><td>${evLabel(e)}${e.photo_path ? ' 📷' : ''}</td><td class="mute">${who(e.actor_name)}</td></tr>`).join('')}</tbody></table></div>
     <div class="tlm">${rows.map(({ e, o }, i) => hourHead(rows, i) + `<div class="tlc ${zoneCls(o)}${e.kind === 'block' ? ' tl-hot' : e.stage === 'delivered' ? ' tl-ok' : ''}" ${o ? `data-open="${o.id}"` : ''}>
       <div class="tlc-1"><b>${hm(e.created_at)}</b>${o ? `<span class="tlc-o">${esc(o.code)}</span><span class="tlc-c">${esc(o.customer)}</span><span class="tlc-m">${o.route ? (RTI[o.route] || RT[o.route]) : ''}</span>` : ''}</div>
-      <div class="tlc-2">${evLabel(e)}${e.photo_path ? ' 📷' : ''}</div>${e.actor_name ? `<div class="tlc-3">by ${esc(e.actor_name)}</div>` : ''}</div>`).join('')}</div>
+      <div class="tlc-2">${evLabel(e)}${e.photo_path ? ' 📷' : ''}</div>${e.actor_name ? `<div class="tlc-3">${who(e.actor_name)}</div>` : ''}</div>`).join('')}</div>
     <p class="meta">${rows.length} entries</p>` : '<div class="empty">Nothing on this day</div>'}</section>`;
 }
 
@@ -949,7 +952,7 @@ function renderPhotos() {
     <div class="phimg">${img(e.photo_path)}</div>
     <div class="phi"><div class="tlc-1"><b>${hm(e.created_at)}</b>${o ? `<span class="tlc-o">${esc(o.code)}</span>` : ''}</div>
       ${o ? `<div class="phcu">${esc(o.customer)} · ${esc(o.city || '')}${o.route ? ' · ' + (RT[o.route] || '') : ''}</div>` : ''}
-      <div class="tlc-2">${evLabel(e)}</div>${e.actor_name ? `<div class="tlc-3">by ${esc(e.actor_name)}</div>` : ''}
+      <div class="tlc-2">${evLabel(e)}</div>${e.actor_name ? `<div class="tlc-3">${who(e.actor_name)}</div>` : ''}
       ${o ? `<button class="btn ghost sm" data-open="${o.id}">Order details</button>` : ''}</div></div>`).join('')}</div>
     <p class="meta">${rows.length} photos / videos</p>` : '<div class="empty">No photos on this day</div>'}</section>`;
 }
@@ -1035,7 +1038,7 @@ async function detail(o) {
   ${o.blocked ? `<p class="warn">Problem: ${esc(o.block_reason)}${o.block_note ? ' (' + esc(o.block_note) + ')' : ''}</p>` : ''}
   ${o.slip_path ? `<p class="meta">Booking slip:</p>${img(o.slip_path)}` : ''}
   ${isAdmin() && o.route === 'leopards' ? waButtons(o) : ''}
-  <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${esc(e.actor_name || '')} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}${e.audio_path ? aud(e.audio_path) : ''}</li>`).join('')}</ul>
+  <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${who(e.actor_name)} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}${e.audio_path ? aud(e.audio_path) : ''}</li>`).join('')}</ul>
   <div class="acts">${a.join('')}</div><div class="foot"><button class="btn ghost wide" data-close>Close</button></div>`);
 }
 function routeSheet(o) {
