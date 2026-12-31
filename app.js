@@ -1045,7 +1045,7 @@ window.addEventListener('popstate', ev => {
   if (sheet.classList.contains('on')) { sheet.classList.remove('on'); return; }
   if (ev.state?.sec && ev.state.sec !== sec) { sec = ev.state.sec; render(); }
 });
-const pickBtns = (id, kind) => `<div class="pickrow"><button type="button" class="btn sky" data-pickcam="${id}">📷 ${kind === 'video' ? 'Record video' : 'Take photo'}</button><button type="button" class="btn ghost" data-pickgal="${id}">🖼 From gallery</button></div><span class="pickname meta" id="${id}n"></span>`;
+const pickBtns = (id, kind) => `<div class="pickrow"><button type="button" class="btn sky" data-pickcam="${id}">📷 ${kind === 'video' ? 'Record video' : 'Take photos'}</button><button type="button" class="btn ghost" data-pickgal="${id}">🖼 From gallery</button></div>${kind === 'video' ? '' : `<button type="button" class="linkb meta" data-pickcam="${id}" data-native="1">Use phone camera instead</button>`}<span class="pickname meta" id="${id}n"></span>`;
 // photos pile up: each Take photo / From gallery adds to the list (many photos per step)
 const pend = {}, pendKey = {}; let pendBusy = 0;
 // which order + step the open sheet is for (so photos already taken survive the phone reloading the page)
@@ -1519,9 +1519,29 @@ document.addEventListener('change', e => { if (e.target.id === 'oper') { oper = 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-pickcam],[data-pickgal]'); if (!b) return; e.preventDefault(); e.stopPropagation();
   const inp = $(b.dataset.pickcam || b.dataset.pickgal); if (!inp) return;
+  if (b.dataset.pickcam && inp.accept.startsWith('image') && navigator.mediaDevices?.getUserMedia && !b.dataset.native) { inCam(inp.id); return; }
   if (b.dataset.pickcam) inp.setAttribute('capture', 'environment'); else inp.removeAttribute('capture');
   inp.click();
 }, true);
+// In-app camera: the page never leaves, so the phone cannot close it; every tap adds one more photo
+async function inCam(id) {
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false }); }
+  catch (e) { toast('Camera not allowed — using the phone camera'); const inp = $(id); inp.setAttribute('capture', 'environment'); inp.click(); return; }
+  const ov = document.createElement('div'); ov.className = 'incam';
+  ov.innerHTML = `<video autoplay playsinline muted></video><div class="incam-top"><span id="icn">0 photos</span></div><div class="incam-bar"><button type="button" class="incam-x">Done</button><button type="button" class="incam-shot" aria-label="Take photo"></button><span class="incam-last"></span></div>`;
+  document.body.appendChild(ov); const v = ov.querySelector('video'); v.srcObject = st; let n = 0;
+  const stop = () => { st.getTracks().forEach(t => t.stop()); ov.remove(); };
+  ov.querySelector('.incam-x').onclick = stop;
+  ov.querySelector('.incam-shot').onclick = () => {
+    if (!v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    ov.classList.add('flash'); setTimeout(() => ov.classList.remove('flash'), 120);
+    c.toBlob(bl => { if (!bl) return; n++; ov.querySelector('#icn').textContent = `${n} photo${n === 1 ? '' : 's'} — keep taking, then Done`;
+      ov.querySelector('.incam-last').style.backgroundImage = `url(${URL.createObjectURL(bl)})`;
+      if (!pendKey[id]) pendKey[id] = sheetKey(id);
+      pickFiles(id, [new File([bl], `cam-${Date.now()}.jpg`, { type: 'image/jpeg' })], true); }, 'image/jpeg', .9);
+  };
+}
 document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
 start();
