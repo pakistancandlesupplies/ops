@@ -306,7 +306,7 @@ function renderRiderDash() {
   const yn = v => v === true ? '<span class="mk y">Yes</span>' : v === false ? '<span class="mk n">No</span>' : '<span class="meta">—</span>';
   const con = o => o.contact_reply ? `<span class="mk ${o.contact_reply === REPLY[0] ? 'y' : o.contact_reply === REPLY[2] ? 'n' : ''}">${o.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(o.contact_reply)}</span>` : '<span class="meta">—</span>';
   const stCell = o => `<span class="rst rst-${st(o)}">${SL[st(o)]}</span>${o.cond === 'complaint' ? ' <span class="mk n">Complaint</span>' : ''}`;
-  const table = `<div class="otw wdesk"><table class="otbl rdtbl"><thead><tr><th>From</th><th>Order</th><th>Customer</th><th>Area</th><th>Medium</th><th class="n">Payment</th><th>Contact</th><th>Asked</th><th>Checked</th><th>Status</th><th>Time</th></tr></thead><tbody>
+  const mkTable = list => `<div class="otw wdesk"><table class="otbl rdtbl"><thead><tr><th>From</th><th>Order</th><th>Customer</th><th>Area</th><th>Medium</th><th class="n">Payment</th><th>Contact</th><th>Asked</th><th>Checked</th><th>Status</th><th>Time</th></tr></thead><tbody>
     ${list.map(o => `<tr data-open="${o.id}" class="${zoneCls(o)}"><td>${fromTag(o)}</td><td class="no">${shortNo(o)}</td><td class="cu">${esc(o.customer)}</td><td>${o.area ? esc(o.area) : '<span class="meta">not set</span>'}</td><td><span class="b m">${RTI[o.route] || ''}</span></td>
       <td class="n">${o.cod ? rs(o.amount) : '<span class="meta">No payment</span>'}</td><td>${con(o)}</td><td>${yn(o.check_asked)}</td><td>${yn(o.check_ok)}</td><td>${stCell(o)}</td><td class="meta">${hm(o.stage_at)}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">Nothing here</td></tr>'}</tbody></table></div>
     <div class="mlist">${list.map(o => `<div class="mrow ${zoneCls(o)}"><button class="mr-i" data-open="${o.id}"><span class="mr-1">${fromTag(o)}<b>${shortNo(o)}</b><span class="mr-c">${esc(o.customer)}</span></span>
@@ -315,9 +315,10 @@ function renderRiderDash() {
   const tlist = `<div class="list">${rt.sort((a, b) => ts(b.created_at) - ts(a.created_at)).map(t => taskCard(t)).join('') || '<div class="empty">No tasks</div>'}</div>`;
   return `<div class="big"><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with rider</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'round').length}</b><span>In round now</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'done' && today(o.stage_at)).length}</b><span>Delivered today</span></div></div>
   <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rdt === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rdt="${k}"><small>${nm}</small><b>${n(k)}</b></button>`).join('')}</div>
-  <div class="zbtns">${[['all', 'All'], ['saeed', 'From Saeed'], ['asif', 'From Asif']].map(([k, nm]) => `<button class="zb zb-${k === 'all' ? 'all' : 'src' + k}${rds === k ? ' on' : ''}" data-rds="${k}">${nm}</button>`).join('')}<button class="zb" data-addtask style="margin-left:auto">+ Rider task</button></div>
-  ${rdt === 'tasks' ? tlist : table}
-  <p class="meta">From 31 Dec 2026. Tap any row to open the order.</p>`;
+  <div class="zbtns">${[['all', 'All'], ['saeed', 'From Saeed'], ['asif', 'From Asif']].map(([k, nm]) => `<button class="zb zb-${k === 'all' ? 'all' : 'src' + k}${rds === k ? ' on' : ''}" data-rds="${k}">${nm}</button>`).join('')}${isAdmin() ? '<button class="zb" data-addtask style="margin-left:auto">+ Rider task</button>' : ''}</div>
+  ${rdt === 'tasks' ? tlist : rds === 'all' ? [['saeed', 'From Saeed · our workshop', o => o.channel !== 'Candle'], ['asif', 'From Asif · candle department', o => o.channel === 'Candle']].map(([k, h, f]) => { const sub = list.filter(f);
+      return `<h3 class="rsrc rsrc-${k}">${h} <span class="meta">${sub.length}</span></h3>${mkTable(sub)}`; }).join('') : mkTable(list)}
+  <p class="meta">From 31 Dec 2026. Tap any row to open the order.${isAdmin() ? '' : ' Plan your round from <b>My day</b>.'}</p>`;
 }
 
 // Rider report for the owner/manager: overview of days, then one day in tabs
@@ -795,11 +796,11 @@ function render() {
   const navs = me.role === 'owner' ? [['krc', 'Karachi'], ['leo', 'Leopards'], ['rameez', 'Rameez'], ['more', 'More']]
     : isAdmin() ? [['orders', 'Orders'], ['timeline', 'Timeline'], ['photos', 'Photos'], ['parcels', 'Workshop'], ['rider', 'Rider'], ['leopards', 'Leopards'], ['att', 'Attendance'], ['petty', 'Petty cash'], ['krc', 'Raheel Bhai view']]
     : me.role === 'packing' ? [['parcels', 'Work'], ['tasks', 'Rider tasks'], ['petty', 'Petty cash'], ['att', 'My time']]
-    : [['parcels', 'My day'], ['att', 'Attendance']];
+    : [['parcels', 'My day'], ['rdash', 'Dashboard'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
   const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['dash', 'Dashboard'], ['report', 'Day report'], ['screen', "Rider's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
-    : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
+    : sec === 'rdash' ? renderRiderDash() : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
   document.body.classList.toggle('wide', sec === 'orders' || sec === 'parcels' || sec === 'timeline' || sec === 'photos');
