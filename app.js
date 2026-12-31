@@ -467,6 +467,7 @@ const RIDER_FROM = '2026-12-31';
 const selfDel = o => o.route === 'rider' && o.channel !== 'Daraz';
 // where the rider picks it up: our workshop (Saeed) or the candle department (Asif)
 const fromTag = o => o.channel === 'Candle' ? '<span class="src src-a">Asif</span>' : '<span class="src src-s">Saeed</span>';
+const areaBtn = o => `<button class="areab${o.area ? '' : ' none'}" data-setarea="${o.id}">${o.area ? '📍 ' + esc(o.area) : '📍 Set area'}</button>`;
 const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not set'));
 // marks for the report: contacted · checked · delivered
 const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_asked ? 'y' : o.check_asked === false ? 'n' : ''}">Asked</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
@@ -489,10 +490,11 @@ function renderRider() {
   const tripNo = (rlog.filter(l => l.kind === 'start_route').length || 0) + 1;
   const byArea = {}; take.forEach(o => (byArea[areaOf(o)] = byArea[areaOf(o)] || []).push(o));
   const pickO = o => `<div class="rpick${o.urgent ? ' urg' : ''}"><label class="opt"><input type="checkbox" class="pick" data-o="${o.id}" checked><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br>
-    <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label>${selfDel(o) ? contactRow(o) : ''}</div>`;
+    <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label><div style="padding:0 0 6px 34px">${areaBtn(o)}</div>${selfDel(o) ? contactRow(o) : ''}</div>`;
   const pickT = t => `<label class="opt"><input type="checkbox" class="pick" data-t="${t.id}" checked><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}</span></span></label>`;
-  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row">${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="tag">${esc(areaOf(o))}</span><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
+  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row">${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
     <div class="meta">${esc(o.address || '')}${o.city ? ', ' + esc(o.city) : ''} · ${RTI[o.route] || RT[o.route]}</div>${o.instructions ? `<div class="meta"><b>Note:</b> ${esc(o.instructions)}</div>` : ''}</button>
+    <div style="margin:4px 0">${areaBtn(o)}</div>
     ${selfDel(o) ? contactRow(o) : ''}
     <div class="acts">${selfDel(o) ? `<button class="btn sky" data-rdel="${o.id}">Delivered</button><button class="btn hotb" data-rfail="${o.id}">Not delivered</button>`
       : `<button class="btn sky" data-rhand="${o.id}">Handed to ${o.channel === 'Daraz' ? 'Daraz' : o.route === 'rickshaw' ? 'rickshaw' : 'courier'}</button><button class="btn hotb" data-rfail="${o.id}">Not handed</button>`}<button class="btn ghost sm" data-rnote="${o.id}">🎤 Note</button></div></div>`;
@@ -1238,6 +1240,9 @@ document.addEventListener('click', async e => {
     t.disabled = true; const vc = await uploadAll('vc', 'voice');
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
+  else if (d.setarea) { const o = find(d.setarea); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: area</h3><label class="field">Area name<input type="text" id="arn" value="${esc(o.area || '')}" placeholder="e.g. DHA Phase 6, Gulshan Block 13"></label>
+      <label class="field">Address (optional)<input type="text" id="adr" value="${esc(o.address || '')}"></label><div class="acts"><button class="btn sky" data-savearea="${o.id}">Save</button>${back}</div>`); }
+  else if (d.savearea) { const a = $('arn').value.trim(); if (!a) return toast('Write the area'); t.disabled = true; await rpc('set_area', { p_order: Number(d.savearea), p_area: a, p_address: $('adr').value.trim() }, 'Area saved'); }
   else if (d.rec) toggleRec(d.rec, t);
   else if (d.riderout !== undefined) { if (!confirm('Finish your duty for today (Out)?')) return; t.disabled = true; const p = await getPos(); await rpc('rider_out', gp(p), 'Out saved. Good night!'); }
   else if (d.arrive !== undefined) { t.disabled = true; const p = await getPos(); await rpc('rider_arrived', gp(p), 'Arrival time saved'); }
