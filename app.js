@@ -464,6 +464,8 @@ const contactRow = o => `<div class="rcon">${o.contact_reply ? `<span class="pil
 // rider record starts 31 Dec 2026; Daraz parcels are handed to Daraz, not delivered to the customer
 const RIDER_FROM = '2026-12-31';
 const selfDel = o => o.route === 'rider' && o.channel !== 'Daraz';
+// where the rider picks it up: our workshop (Saeed) or the candle department (Asif)
+const fromTag = o => o.channel === 'Candle' ? '<span class="src src-a">Asif</span>' : '<span class="src src-s">Saeed</span>';
 const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not set'));
 // marks for the report: contacted · checked · delivered
 const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_asked ? 'y' : o.check_asked === false ? 'n' : ''}">Asked</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
@@ -485,10 +487,10 @@ function renderRider() {
   const waitMin = !open && lastBack ? Math.round((Date.now() - ts(lastBack.created_at)) / 6e4) : 0;
   const tripNo = (rlog.filter(l => l.kind === 'start_route').length || 0) + 1;
   const byArea = {}; take.forEach(o => (byArea[areaOf(o)] = byArea[areaOf(o)] || []).push(o));
-  const pickO = o => `<div class="rpick${o.urgent ? ' urg' : ''}"><label class="opt"><input type="checkbox" class="pick" data-o="${o.id}" checked><span><b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br>
+  const pickO = o => `<div class="rpick${o.urgent ? ' urg' : ''}"><label class="opt"><input type="checkbox" class="pick" data-o="${o.id}" checked><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br>
     <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label>${selfDel(o) ? contactRow(o) : ''}</div>`;
   const pickT = t => `<label class="opt"><input type="checkbox" class="pick" data-t="${t.id}" checked><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}</span></span></label>`;
-  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row"><b>${shortNo(o)} · ${esc(o.customer)}</b><span class="tag">${esc(areaOf(o))}</span><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
+  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row">${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="tag">${esc(areaOf(o))}</span><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
     <div class="meta">${esc(o.address || '')}${o.city ? ', ' + esc(o.city) : ''} · ${RTI[o.route] || RT[o.route]}</div>${o.instructions ? `<div class="meta"><b>Note:</b> ${esc(o.instructions)}</div>` : ''}</button>
     ${selfDel(o) ? contactRow(o) : ''}
     <div class="acts">${selfDel(o) ? `<button class="btn sky" data-rdel="${o.id}">Delivered</button><button class="btn hotb" data-rfail="${o.id}">Not delivered</button>`
