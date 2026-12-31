@@ -456,7 +456,8 @@ function tripState() {
 }
 const REPLY = ['Yes, at home', 'Come later', 'No answer'];
 const cvia = {}, rstart = {};
-const riderMsg = o => `Assalam o alaikum! Pakistan Candle Supplies se aap ka parcel (${shortNo(o)}) le kar aa raha hoon. Kya aap ghar par hain?`;
+// Rameez's own customer message (English + Roman Urdu), with the payment line filled in
+const riderMsg = o => `Assalam o Alaikum.\n\nDear customer, your delivery from *PAKISTAN CANDLE SUPPLIES* is scheduled for today.\n\n________________________________________________________\n\nMuhtaram customer, *PAKISTAN CANDLE SUPPLIES* ki taraf se aapki delivery aaj ke liye schedule hai.\n\n*Payment*\n${o.cod && Number(o.amount) > 0 ? 'Cash on delivery: Rs ' + Math.round(o.amount).toLocaleString('en-US') : 'No payment (already paid)'}`;
 // contact row: WhatsApp / Call, then the customer's reply
 const contactRow = o => `<div class="rcon">${o.contact_reply ? `<span class="pill ${o.contact_reply === REPLY[0] ? 'ok' : o.contact_reply === REPLY[2] ? 'cod' : 'st'}">${o.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(o.contact_reply)} · ${hm(o.contact_at)}</span>` : '<span class="meta">Not contacted yet</span>'}
   <div class="rcon-a">${o.phone ? `<a class="btn ghost sm" data-cvia="${o.id}:whatsapp" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(riderMsg(o))}">💬 WhatsApp</a><a class="btn ghost sm" data-cvia="${o.id}:call" href="tel:${esc(o.phone)}">📞 Call</a>` : '<span class="meta">No phone</span>'}</div>
