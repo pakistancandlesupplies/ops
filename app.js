@@ -45,6 +45,7 @@ const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWit
 const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards Courier se rawana ho gaya hai.\nTracking number: ${o.tracking}\nTrack: ${TRACK_URL}\n\nPakistan Candle Supplies`;
 
 let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
+let rhide = (() => { try { return localStorage.getItem('rhide') === '1'; } catch { return false; } })();
 let alerts = [], rscr = 'dash', rdt = 'all', rds = 'all';
 let me = null, orders = [], cash = [], tasks = [], rlog = [], files = [], pays = [], cp = [], cd = {};
 let flashId = 0, wzone = 'all', tab = 'workshop', wtab = 'all', wsrc = 'all', f = { ch: 'all', st: 'all', rt: 'all', q: '' };
@@ -302,7 +303,7 @@ function renderRiderDash() {
   const T = [['all', 'All parcels'], ['shop', 'At workshop'], ['ready', 'Ready for rider'], ['round', 'In round'], ['done', 'Delivered'], ['fail', 'Not delivered'], ['tasks', 'Tasks']];
   const n = k => k === 'all' ? ro.length : k === 'tasks' ? rt.filter(t => ['open', 'onroute'].includes(t.status)).length + '/' + rt.length : ro.filter(o => st(o) === k).length;
   const SL = { shop: 'At workshop', ready: 'Ready for rider', round: 'In round', done: 'Delivered', fail: 'Not delivered', other: '' };
-  const list = rdt === 'tasks' ? [] : ro.filter(o => rdt === 'all' || st(o) === rdt).sort((a, b) => ts(b.stage_at) - ts(a.stage_at));
+  const list = rdt === 'tasks' ? [] : ro.filter(o => (rdt === 'all' || st(o) === rdt) && !(rhide && rdt !== 'done' && st(o) === 'done')).sort((a, b) => ts(b.stage_at) - ts(a.stage_at));
   const yn = v => v === true ? '<span class="mk y">Yes</span>' : v === false ? '<span class="mk n">No</span>' : '<span class="meta">—</span>';
   const con = o => o.contact_reply ? `<span class="mk ${o.contact_reply === REPLY[0] ? 'y' : o.contact_reply === REPLY[2] ? 'n' : ''}">${o.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(o.contact_reply)}</span>` : '<span class="meta">—</span>';
   const stCell = o => `<span class="rst rst-${st(o)}">${SL[st(o)]}</span>${o.cond === 'complaint' ? ' <span class="mk n">Complaint</span>' : ''}`;
@@ -315,7 +316,7 @@ function renderRiderDash() {
   const tlist = `<div class="list">${rt.sort((a, b) => ts(b.created_at) - ts(a.created_at)).map(t => taskCard(t)).join('') || '<div class="empty">No tasks</div>'}</div>`;
   return `<div class="big"><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with rider</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'round').length}</b><span>In round now</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'done' && today(o.stage_at)).length}</b><span>Delivered today</span></div></div>
   <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rdt === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rdt="${k}"><small>${nm}</small><b>${n(k)}</b></button>`).join('')}</div>
-  <div class="zbtns">${[['all', 'All'], ['saeed', 'From Saeed'], ['asif', 'From Asif']].map(([k, nm]) => `<button class="zb zb-${k === 'all' ? 'all' : 'src' + k}${rds === k ? ' on' : ''}" data-rds="${k}">${nm}</button>`).join('')}${isAdmin() ? '<button class="zb" data-addtask style="margin-left:auto">+ Rider task</button>' : ''}</div>
+  <div class="zbtns"><button class="zb hidet${rhide ? ' on' : ''}" data-rhide>${rhide ? '✓ ' : ''}Hide delivered</button>${[['all', 'All'], ['saeed', 'From Saeed'], ['asif', 'From Asif']].map(([k, nm]) => `<button class="zb zb-${k === 'all' ? 'all' : 'src' + k}${rds === k ? ' on' : ''}" data-rds="${k}">${nm}</button>`).join('')}${isAdmin() ? '<button class="zb" data-addtask style="margin-left:auto">+ Rider task</button>' : ''}</div>
   ${rdt === 'tasks' ? tlist : rds === 'all' ? [['saeed', 'From Saeed · our workshop', o => o.channel !== 'Candle'], ['asif', 'From Asif · candle department', o => o.channel === 'Candle']].map(([k, h, f]) => { const sub = list.filter(f);
       return `<h3 class="rsrc rsrc-${k}">${h} <span class="meta">${sub.length}</span></h3>${mkTable(sub)}`; }).join('') : mkTable(list)}
   <p class="meta">From 31 Dec 2026. Tap any row to open the order.${isAdmin() ? '' : ' Plan your round from <b>My day</b>.'}</p>`;
@@ -1140,6 +1141,7 @@ document.addEventListener('click', async e => {
   else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
   else if (d.rscr) { rscr = d.rscr; render(); }
   else if (d.rdt) { rdt = d.rdt; render(); }
+  else if (d.rhide !== undefined) { rhide = !rhide; try { localStorage.setItem('rhide', rhide ? '1' : '0'); } catch (_) {} render(); }
   else if (d.rds) { rds = d.rds; render(); }
   else if (d.tlz) { tl.z = d.tlz; render(); }
   else if (d.unpick) { const [id, i] = d.unpick.split(':'); pend[id]?.splice(Number(i), 1); showPend(id); pendSave(id); }

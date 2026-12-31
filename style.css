@@ -587,3 +587,4 @@ img.thumb,video.thumb{cursor:zoom-in}
 .rbox-asif{background:#fdf2f8;border-color:#fbcfe8}.rbox-asif h3{color:#9d174d}
 .rline{all:unset;cursor:pointer;display:grid;gap:2px;background:#fff;border-radius:8px;padding:7px 9px;margin:4px 0;box-sizing:border-box;width:100%}
 .rline.wait{opacity:.7;border:1px dashed #cbd5e1}
+.zb.hidet.on{background:#15803d}
