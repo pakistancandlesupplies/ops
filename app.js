@@ -44,6 +44,19 @@ const urgentFirst = (a, b) => (b.urgent - a.urgent) || ts(a.created_at) - ts(b.c
 const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); else if (d.length === 10 && d.startsWith('3')) d = '92' + d; return d; };
 const tkNo = o => o.route === 'leopards' ? String(o.tracking || '').replace(/^\s*KI/i, '') : String(o.tracking || '');
 const trackMsg = o => custMsg(o);
+// Latest courier tracking, as written on the order (track_state / track_place / track_time)
+function trackLine(o) {
+  if (!o.track_state) return null;
+  const P = esc0(o.track_place || ''), via = P && !(o.city || '').toLowerCase().includes(P.toLowerCase()), t = o.track_time ? ` (${o.track_time})` : '', R = { leopards: 'Leopards Courier', postex: 'PostEx' }[o.route] || 'the courier';
+  return {
+    booked: [`Your parcel is booked with ${R} and will be picked up by the courier shortly.`, `Aapka parcel ${R} par book ho gaya hai, courier jald pick kar lega.`],
+    on_way: [`Your parcel has left Karachi and is on its way ${via ? 'via ' + P : 'to ' + P}${t}.`, `Aapka parcel Karachi se nikal chuka hai aur ${via ? P + ' ke raaste aa raha hai' : P + ' ki taraf raaste mein hai'}${t}.`],
+    at_hub: [`Your parcel has reached the ${P} hub${t}.`, `Aapka parcel ${P} hub par pahonch gaya hai${t}.`],
+    reached_city: [`Your parcel has reached ${P}${t} and will be out for delivery soon.`, `Aapka parcel ${P} pahonch gaya hai${t}, jald delivery ke liye niklega.`],
+    waiting_delivery: [`Your parcel has reached the ${P} hub and is waiting for delivery${t}.`, `Aapka parcel ${P} hub par pahonch gaya hai aur delivery ka intezar hai${t}.`]
+  }[o.track_state] || null;
+}
+const esc0 = v => String(v);
 // Latest-status message for the customer (copy → paste in their chat). No customer name, no KI.
 function custMsg(o) {
   const C = '*PAKISTAN CANDLE SUPPLIES*', R = { leopards: 'Leopards Courier', postex: 'PostEx', local: 'courier' }, tk = tkNo(o);
@@ -56,7 +69,9 @@ function custMsg(o) {
   else if (o.stage === 'dispatched') {
     if (RIDER_RT.includes(o.route)) { en = 'Your order is out for delivery and will reach you today.'; ur = 'Aapka order delivery ke liye nikal chuka hai aur aaj aap tak pohanch jayega.'; }
     else if (o.route === 'daraz' || o.channel === 'Daraz') { en = 'Your order has been handed over to Daraz for delivery.'; ur = 'Aapka order delivery ke liye Daraz ke hawale kar diya gaya hai.'; }
-    else { en = `Your order has been dispatched via ${R[o.route] || 'courier'}.${tk ? `\nTracking number: ${tk}` : ''}${o.route === 'leopards' && tk ? `\nTrack: ${TRACK_URL}` : ''}`; ur = `Aapka order ${R[o.route] || 'courier'} se rawana ho gaya hai.${tk ? `\nTracking number: ${tk}` : ''}`; }
+    else { const tr = trackLine(o), tl = tk ? `\nTracking number: ${tk}` : '';
+      en = (tr ? tr[0] : `Your order has been dispatched via ${R[o.route] || 'courier'}.`) + tl + (o.route === 'leopards' && tk ? `\nTrack: ${TRACK_URL}` : '');
+      ur = (tr ? tr[1] : `Aapka order ${R[o.route] || 'courier'} se rawana ho gaya hai.`) + tl; }
   }
   else if (o.stage === 'ready' && o.route === 'pickup') { en = 'Your order is packed and ready for collection.'; ur = 'Aapka order pack ho kar collection ke liye tayyar hai.'; }
   else if (['packed', 'ready'].includes(o.stage)) { en = 'Your order is packed and will be dispatched soon.'; ur = 'Aapka order pack ho gaya hai aur jald rawana kar diya jayega.'; }
