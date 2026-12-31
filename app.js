@@ -466,7 +466,7 @@ const RIDER_FROM = '2026-12-31';
 const selfDel = o => o.route === 'rider' && o.channel !== 'Daraz';
 const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not set'));
 // marks for the report: contacted · checked · delivered
-const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
+const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_asked ? 'y' : o.check_asked === false ? 'n' : ''}">Asked</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
 function renderRider() {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
@@ -1202,8 +1202,10 @@ document.addEventListener('click', async e => {
     const ok = await rpc('start_route', { p_orders: rstart.os, p_tasks: rstart.tsk, ...gp(p), p_photo: ph, p_wait_reason: why || null, p_wait_min: rstart.wm }, 'Round started. Drive safe!');
     if (ok !== false && vc.length) for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } }
   else if (d.rdel) { const o = find(d.rdel); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: delivered</h3><p class="meta">${esc(areaOf(o))} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
-      <div class="field"><span>Customer checked the parcel?</span></div>${radios('ck', { yes: 'Yes, checked', no: 'No' }, 'yes')}
-      <div class="field"><span>Items</span></div>${radios('cn', { ok: 'All correct', complaint: 'Complaint' }, 'ok')}
+      <p class="meta">Fill these in any order — each one is optional</p>
+      <div class="field"><span>Asked the customer to check the parcel?</span></div>${radios('ak', { yes: 'Yes, asked', no: 'No' }, '')}
+      <div class="field"><span>Customer checked it?</span></div>${radios('ck', { yes: 'Yes, checked', no: 'No' }, '')}
+      <div class="field"><span>Items</span></div>${radios('cn', { ok: 'All correct', complaint: 'Complaint' }, '')}
       <label class="field" id="cnf" hidden>What is the complaint?<input type="text" id="cnt"></label>
       ${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}
       ${photoField('Delivery photo')}${voiceField('Voice note: complaint or extra note (optional)')}
@@ -1212,7 +1214,8 @@ document.addEventListener('click', async e => {
   else if (d.saverdel) { const id = Number(d.saverdel), cn = val('cn'), note = $('cnt')?.value.trim() || '';
     if (cn === 'complaint' && !note && !pend.vc?.length) return toast('Write or record the complaint');
     t.disabled = true; const pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, [ph, p] = await Promise.all([upload('ph', id), getPos()]), vc = await uploadAll('vc', 'voice');
-    await sb.rpc('rider_check', { p_order: id, p_check: val('ck') === 'yes', p_cond: cn, p_note: note });
+    const yn = v => v === 'yes' ? true : v === 'no' ? false : null;
+    await sb.rpc('rider_check', { p_order: id, p_asked: yn(val('ak')), p_check: yn(val('ck')), p_cond: cn || null, p_note: note });
     if (vc.length) await sb.rpc('add_voice', { p_order: id, p_path: vc[0], p_note: cn === 'complaint' ? 'Complaint' : 'Delivery note' });
     await rpc('rider_stop', { p_order: id, p_result: 'delivered', p_reason: null, p_collected: a, p_pay: pm, p_photo: ph, ...gp(p) }, 'Delivered'); }
   else if (d.rfail) { const o = find(d.rfail); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: not ${o.route === 'rider' ? 'delivered' : 'handed'}</h3><div class="opts">${FAIL.map(r => `<label class="opt"><input type="radio" name="rs" value="${esc(r)}">${r}</label>`).join('')}</div>
