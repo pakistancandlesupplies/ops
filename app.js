@@ -62,8 +62,7 @@ function custMsg(o) {
   else if (['packed', 'ready'].includes(o.stage)) { en = 'Your order is packed and will be dispatched soon.'; ur = 'Aapka order pack ho gaya hai aur jald rawana kar diya jayega.'; }
   else if (o.stock_status === 'short') { en = 'Your order is being prepared. One item is being arranged; we will update you as soon as it is dispatched.'; ur = 'Aapka order tayyar ho raha hai. Ek item ka intezam ho raha hai; rawana hote hi hum aapko update denge.'; }
   else { en = 'We have received your order and it is being prepared.'; ur = 'Aapka order hamein mil gaya hai aur tayyar ho raha hai.'; }
-  const pay = o.cod && Number(o.amount) > 0 && !['delivered', 'cancelled', 'returned'].includes(o.stage) ? `\n\n*Payment*\nCash on delivery: Rs ${Math.round(o.amount).toLocaleString('en-US')}` : '';
-  return `Assalam o Alaikum.\n\n${C} · Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}${pay}`;
+  return `Assalam o Alaikum.\n\n${C} · Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}`;
 }
 
 let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
@@ -552,7 +551,7 @@ const cvia = {}, rstart = {};
 const riderMsg = o => `Assalam o Alaikum.\n\nDear customer, your delivery from *PAKISTAN CANDLE SUPPLIES* is scheduled for today.\n\n________________________________________________________\n\nMuhtaram customer, *PAKISTAN CANDLE SUPPLIES* ki taraf se aapki delivery aaj ke liye schedule hai.\n\n*Payment*\n${o.cod && Number(o.amount) > 0 ? 'Cash on delivery: Rs ' + Math.round(o.amount).toLocaleString('en-US') : 'No payment (already paid)'}`;
 // contact row: WhatsApp / Call, then the customer's reply
 const contactRow = o => `<div class="rcon">${o.contact_reply ? `<span class="pill ${o.contact_reply === REPLY[0] ? 'ok' : o.contact_reply === REPLY[2] ? 'cod' : 'st'}">${o.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(o.contact_reply)} · ${hm(o.contact_at)}</span>` : '<span class="meta">Not contacted yet</span>'}
-  <div class="rcon-a">${o.phone ? `<a class="btn ghost sm" data-cvia="${o.id}:whatsapp" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(riderMsg(o))}">💬 WhatsApp</a><a class="btn ghost sm" data-cvia="${o.id}:call" href="tel:${esc(o.phone)}">📞 Call</a>` : '<span class="meta">No phone</span>'}</div>
+  <div class="rcon-a">${o.phone ? `<a class="btn ghost sm" data-cvia="${o.id}:whatsapp" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}">💬 WhatsApp</a><a class="btn ghost sm" data-cvia="${o.id}:call" href="tel:${esc(o.phone)}">📞 Call</a>` : '<span class="meta">No phone</span>'}</div>
   <div class="rcon-r">${REPLY.map(r => `<button class="chip${o.contact_reply === r ? ' on' : ''}" data-creply="${o.id}|${r}">${r}</button>`).join('')}</div></div>`;
 // rider record starts 31 Dec 2026; Daraz parcels are handed to Daraz, not delivered to the customer
 const RIDER_FROM = '2026-12-31';
