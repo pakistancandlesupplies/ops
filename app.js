@@ -538,6 +538,7 @@ function renderRider() {
   <div class="cols"><section>
   ${open || onO.length || onT.length ? `<h2>${open ? 'Round ' + open.trip + ' · left ' + hm(open.created_at) : 'Out for delivery'}</h2><p class="sub">At each customer: give the parcel, let them check it, then tap Delivered</p>
     ${onO.length ? `<div class="list">${onO.slice().sort((x, y) => (x.round_seq || 99) - (y.round_seq || 99)).map(onCard).join('')}</div>` : ''}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
+    ${open && take.length ? `<h3 class="rarea" style="margin-top:16px">Ready at the workshop · add to this round?</h3><div class="list">${take.map(o => `<div class="rline" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b><br><span class="meta">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}</span></span><button class="btn sky sm" data-addround="${o.id}">+ Add</button></div>`).join('')}</div>` : ''}
     ${open ? `<button class="btn wide" style="margin-top:12px" data-endroute>Round ${open.trip} finished · back at workshop</button>` : ''}` : ''}
   ${open || rplan ? '' : (() => { const coming = orders.filter(o => RIDER_RT.includes(o.route) && ['new', 'printed', 'packed'].includes(o.stage) && !o.blocked && ts(o.created_at) >= ts(RIDER_FROM + 'T00:00:00+05:00'));
       const box = (k, h, f) => { const r = take.filter(f), c = coming.filter(f);
@@ -1315,6 +1316,7 @@ document.addEventListener('click', async e => {
     t.disabled = true; const vc = await uploadAll('vc', 'voice');
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
+  else if (d.addround) { t.disabled = true; await rpc('add_to_round', { p_order: Number(d.addround) }, 'Added to this round'); }
   else if (d.planr !== undefined) { rplan = { ids: [], tids: [] }; render(); }
   else if (d.planx !== undefined) { rplan = null; render(); }
   else if (d.rsel) { const id = Number(d.rsel), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); render(); }
