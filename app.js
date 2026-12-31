@@ -46,7 +46,7 @@ const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards 
 
 let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
 let rhide = (() => { try { return localStorage.getItem('rhide') === '1'; } catch { return false; } })();
-let alerts = [], rscr = 'dash', rdt = 'all', rds = 'all';
+let alerts = [], rscr = 'today', rdt = 'all', rds = 'all';
 let me = null, orders = [], cash = [], tasks = [], rlog = [], files = [], pays = [], cp = [], cd = {};
 let flashId = 0, wzone = 'all', tab = 'workshop', wtab = 'all', wsrc = 'all', f = { ch: 'all', st: 'all', rt: 'all', q: '' };
 let ksub = 'orders', lsub = 'orders', hstep = 'work', msub = 'all';
@@ -386,6 +386,44 @@ function cashRows(admin) {
       x: `${c.kind === 'expense' ? (c.photo_path ? img(c.photo_path) : `<div class="warn">No slip: ${esc(c.no_slip_reason || '')}</div>`) : ''}${admin ? `<button class="linkb" data-voidcash="${c.id}">Remove entry</button>` : ''}` }))
   ].sort((a, b) => ts(b.t) - ts(a.t));
   return rows.length ? `<div class="tblw"><table class="tbl"><thead><tr><th>Time</th><th>Entry</th><th class="n">In</th><th class="n">Out</th></tr></thead><tbody>${rows.map(r => `<tr${r.x ? ' class="nb"' : ''}><td class="meta">${hm(r.t)}</td><td>${r.d}</td><td class="n plus">${r.in ? '+' + rs(r.in) : ''}</td><td class="n minus">${r.out ? '−' + rs(r.out) : ''}</td></tr>${r.x ? `<tr class="sub2"><td></td><td colspan="3">${r.x}</td></tr>` : ''}`).join('')}</tbody></table></div>` : '<div class="empty">No cash entries</div>';
+}
+
+// Rider day — one simple timeline, round by round (admin)
+function renderRiderToday() {
+  const L = rlog, isT = rday === todayPK();
+  const nav = `<div class="rdnav"><button class="btn ghost" data-rdgo="-1">‹ Previous day</button><b>${dayLabel(rday)}</b>${isT ? '<span></span>' : `<button class="btn ghost" data-rdgo="1">Next day ›</button>`}</div>`;
+  const okK = ['delivered', 'handed', 'task_done'], badK = ['failed', 'task_failed'];
+  const inL = L.find(l => l.kind === 'arrived'), outL = [...L].reverse().find(l => l.kind === 'out');
+  const rounds = []; let cur = null;
+  for (const l of L) {
+    if (l.kind === 'start_route') { cur = { s: l, stops: [], end: null }; rounds.push(cur); }
+    else if (cur && [...okK, ...badK].includes(l.kind)) cur.stops.push(l);
+    else if (cur && l.kind === 'end_route') { cur.end = l; cur = null; }
+  }
+  const nOk = L.filter(l => okK.includes(l.kind)).length, nBad = L.filter(l => badK.includes(l.kind)).length;
+  const left = isT ? orders.filter(o => RIDER_RT.includes(o.route) && o.stage === 'dispatched' && o.round_seq).sort((a, b) => a.round_seq - b.round_seq) : [];
+  const nm = l => { const o = l.ref?.startsWith('O:') ? find(Number(l.ref.slice(2))) : null; return o ? `<b>${esc(o.code)}</b> ${esc(o.customer)}${o.area ? ` <span class="meta">· ${esc(o.area)}</span>` : ''}` : `<b>${esc(l.label || '')}</b>`; };
+  const pt = (t, ico, txt, cls = '', x = '') => `<li class="${cls}"><span class="rtt">${t}</span><span class="rti">${ico}</span><div>${txt}${x}</div></li>`;
+  let items = '';
+  if (inL) items += pt(hm(inL.created_at), '🟢', '<b>In</b> · reached workshop');
+  rounds.forEach((r, i) => {
+    const last = r.stops.length ? r.stops[r.stops.length - 1] : null;
+    const open = !r.end && i === rounds.length - 1;
+    const pend = open ? left.filter(o => !r.stops.some(l => l.ref === 'O:' + o.id)) : [];
+    let prev = r.s;
+    const st = r.stops.map((l, j) => { const g = dur(ts(l.created_at) - ts(prev.created_at)); prev = l; const good = okK.includes(l.kind);
+      return `<li class="${good ? '' : 'bad'}"><span class="rtt">${hm(l.created_at)}</span><span class="rn">${j + 1}</span><div>${nm(l)}<div class="${good ? 'okt' : 'badt'}">${good ? '✓' : '✗'} ${LOGK[l.kind]} <span class="meta">· ${g} ${j ? "after previous" : "after leaving"}</span></div>${!good && l.note ? `<div class="meta">${esc(l.note)}</div>` : ''}</div></li>`; }).join('')
+      + pend.map((o, j) => `<li class="pend"><span class="rtt">—</span><span class="rn">${r.stops.length + j + 1}</span><div><b>${esc(o.code)}</b> ${esc(o.customer)}${o.area ? ` <span class="meta">· ${esc(o.area)}</span>` : ''}<div class="meta">On the way</div></div></li>`).join('');
+    items += `<li class="rnd"><div class="rndh"><b>🛵 Round ${i + 1}</b><span class="meta">left ${hm(r.s.created_at)}${r.end ? ' · back ' + hm(r.end.created_at) + ' · ' + dur(ts(r.end.created_at) - ts(r.s.created_at)) : open ? ' · <b style="color:#b45309">on the road now</b>' : ''}</span></div>
+      ${r.s.wait_reason || r.s.wait_min ? `<div class="meta">Before leaving: ${r.s.wait_min ? 'waited ' + fmtM(r.s.wait_min) + ' · ' : ''}${esc(r.s.wait_reason || '')}</div>` : ''}
+      <ol class="rstops">${st || '<li class="pend"><div class="meta">No stops yet</div></li>'}</ol>${r.s.photo_path ? `<details><summary class="meta">Parcels photo</summary>${img(r.s.photo_path)}</details>` : ''}</li>`;
+  });
+  if (outL) items += pt(hm(outL.created_at), '🔴', '<b>Out</b> · duty finished');
+  return `${nav}
+  <div class="rsum"><div><b>${inL ? hm(inL.created_at) : '—'}</b><span>In</span></div><div><b>${rounds.length}</b><span>Rounds</span></div><div><b>${nOk}${nBad ? ` <i>/ ${nBad}✗</i>` : ''}</b><span>Delivered</span></div><div><b>${rs(cd.closing)}</b><span>Cash with rider</span></div></div>
+  ${items ? `<ul class="rday">${items}</ul>` : `<p class="empty">Nothing yet${isT ? ' today' : ' on this day'}. Sohaib has not tapped In or started a round.</p>`}
+  ${!inL && rounds.length ? '<p class="warn">● Sohaib did not tap In today</p>' : ''}
+  <details class="rmore"><summary>More: cash entries, map, full log</summary>${cashSummary()}${cashRows(true)}${dayMap(L)}<div style="margin-top:10px"><button class="btn ghost wide" data-rscr="report">Open full day report</button></div></details>`;
 }
 
 // Leopards for the owner/manager
@@ -836,7 +874,7 @@ function render() {
     : [['parcels', 'My day'], ['rdash', 'Dashboard'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
-  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['dash', 'Dashboard'], ['report', 'Day report'], ['screen', "Rider's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
+  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['today', 'Day'], ['dash', 'Orders'], ['screen', "Sohaib's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'today' ? renderRiderToday() : rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
     : sec === 'rdash' ? renderRiderDash() : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
@@ -1166,7 +1204,8 @@ document.addEventListener('click', async e => {
   else if (d.ofch) { of.ch = of.ch === d.ofch ? 'all' : d.ofch; opage = 0; render(); }
   else if (d.phz) { ph.z = d.phz; render(); }
   else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
-  else if (d.rscr) { rscr = d.rscr; render(); }
+  else if (d.rscr) { rscr = d.rscr; if (rscr === 'report') rview = 'day'; render(); }
+  else if (d.rdgo) { const t = new Date(rday + 'T12:00:00+05:00'); t.setDate(t.getDate() + Number(d.rdgo)); const n = t.toISOString().slice(0, 10); rday = n > todayPK() ? todayPK() : n; rview = 'day'; load(); }
   else if (d.rdt) { rdt = d.rdt; render(); }
   else if (d.rhide !== undefined) { rhide = !rhide; try { localStorage.setItem('rhide', rhide ? '1' : '0'); } catch (_) {} render(); }
   else if (d.rds) { rds = d.rds; render(); }
