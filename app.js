@@ -564,7 +564,27 @@ function renderRider() {
   ${hold.length ? `<h2 style="margin-top:22px">Not delivered (on hold)</h2><p class="sub">Rameez can see these</p>${listOf(hold)}` : ''}</section>
   <section><h2>Your cash today</h2>${cashSummary()}
   <div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
+  <a class="btn wide wa" style="text-decoration:none;display:grid;place-items:center;margin:6px 0 12px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(cashReport())}">💬 Send today's cash report on WhatsApp</a>
   ${cashRows(false)}</section></div>`;
+}
+// day's cash report as a WhatsApp message (rider sends it to Raheel Bhai / Rameez)
+function cashReport() {
+  const n = v => 'Rs ' + Math.round(Number(v) || 0).toLocaleString('en-US');
+  const day = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Karachi' });
+  const del = orders.filter(o => o.stage === 'delivered' && today(o.delivered_at || o.stage_at) && RIDER_RT.includes(o.route));
+  const got = del.filter(o => (o.pay_method || 'cash') === 'cash' && Number(o.collected) > 0);
+  const tk = tasks.filter(t => t.status === 'done' && today(t.done_at) && t.pay_method === 'cash' && Number(t.collected) > 0);
+  const ex = cash.filter(c => c.kind === 'expense'), hd = cash.filter(c => c.kind === 'handover'), rc = cash.filter(c => c.kind === 'received');
+  const fails = rlog.filter(l => l.kind === 'failed').length;
+  const L = [`*CASH REPORT · ${day}*`, `Rider: ${me?.display_name || 'Sohaib'}`, '',
+    `Opening (from before): ${n(cd.opening)}`, '',
+    `*Cash collected: ${n(cd.collected)}*`, ...got.map(o => `• ${shortNo(o)} ${o.customer}: ${n(o.collected)}`), ...tk.map(t => `• ${t.title}: ${n(t.collected)}`),
+    ...(rc.length ? ['', `*Cash received: ${n(cd.received)}*`, ...rc.map(c => `• ${c.to_person || ''} ${n(c.amount)}${c.note ? ' (' + c.note + ')' : ''}`)] : []),
+    '', `*Expenses: ${n(cd.spent)}*`, ...(ex.length ? ex.map(c => `• ${c.category || 'Expense'}${c.note ? ' (' + c.note + ')' : ''}: ${n(c.amount)}${c.photo_path ? '' : ' (no slip)'}`) : ['• None']),
+    '', `*Cash given: ${n(cd.handed)}*`, ...(hd.length ? hd.map(c => `• To ${c.to_person || '?'}: ${n(c.amount)} at ${hm(c.created_at)}`) : ['• None']),
+    '', `*CASH WITH ME NOW: ${n(cd.closing)}*`, '',
+    `Deliveries today: ${del.length} done${fails ? ', ' + fails + ' not delivered' : ''}`];
+  return L.join('\n');
 }
 // voice note: tap to record, tap again to stop (kept like a photo until Save)
 const voiceField = (label = 'Voice note (optional)', id = 'vc') => { pend[id] = []; pendKey[id] = null;
