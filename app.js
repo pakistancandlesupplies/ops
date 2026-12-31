@@ -44,7 +44,8 @@ const urgentFirst = (a, b) => (b.urgent - a.urgent) || ts(a.created_at) - ts(b.c
 const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); else if (d.length === 10 && d.startsWith('3')) d = '92' + d; return d; };
 const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards Courier se rawana ho gaya hai.\nTracking number: ${o.tracking}\nTrack: ${TRACK_URL}\n\nPakistan Candle Supplies`;
 
-let alerts = [], rscr = 'report';
+let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
+let alerts = [], rscr = 'dash', rdt = 'all', rds = 'all';
 let me = null, orders = [], cash = [], tasks = [], rlog = [], files = [], pays = [], cp = [], cd = {};
 let flashId = 0, wzone = 'all', tab = 'workshop', wtab = 'all', wsrc = 'all', f = { ch: 'all', st: 'all', rt: 'all', q: '' };
 let ksub = 'orders', lsub = 'orders', hstep = 'work', msub = 'all';
@@ -290,6 +291,35 @@ function labelsPanel() {
     <div class="meta">${x.order_ids.length} orders: ${x.order_ids.map(id => esc(find(id)?.code || '#' + id)).join(', ') || '—'}</div><div>${fileLink(x.path)}</div></div>`, 'No label files sent yet')}`;
 }
 
+
+// Rider dashboard (like the Orders page): every rider parcel and task from 31 Dec
+function renderRiderDash() {
+  const from = ts(RIDER_FROM + 'T00:00:00+05:00');
+  const ro = orders.filter(o => RIDER_RT.includes(o.route) && o.stage !== 'cancelled' && (ts(o.created_at) >= from || ts(o.stage_at) >= from) && !(o.stage === 'delivered' && ts(o.stage_at) < from))
+    .filter(o => rds === 'all' || (rds === 'asif' ? o.channel === 'Candle' : o.channel !== 'Candle'));
+  const rt = tasks.filter(t => ts(t.created_at) >= from || ['open', 'onroute'].includes(t.status));
+  const st = o => o.blocked && o.stage === 'dispatched' ? 'fail' : ['new', 'printed', 'packed'].includes(o.stage) ? 'shop' : o.stage === 'ready' ? 'ready' : o.stage === 'dispatched' ? 'round' : o.stage === 'delivered' ? 'done' : 'other';
+  const T = [['all', 'All parcels'], ['shop', 'At workshop'], ['ready', 'Ready for rider'], ['round', 'In round'], ['done', 'Delivered'], ['fail', 'Not delivered'], ['tasks', 'Tasks']];
+  const n = k => k === 'all' ? ro.length : k === 'tasks' ? rt.filter(t => ['open', 'onroute'].includes(t.status)).length + '/' + rt.length : ro.filter(o => st(o) === k).length;
+  const SL = { shop: 'At workshop', ready: 'Ready for rider', round: 'In round', done: 'Delivered', fail: 'Not delivered', other: '' };
+  const list = rdt === 'tasks' ? [] : ro.filter(o => rdt === 'all' || st(o) === rdt).sort((a, b) => ts(b.stage_at) - ts(a.stage_at));
+  const yn = v => v === true ? '<span class="mk y">Yes</span>' : v === false ? '<span class="mk n">No</span>' : '<span class="meta">—</span>';
+  const con = o => o.contact_reply ? `<span class="mk ${o.contact_reply === REPLY[0] ? 'y' : o.contact_reply === REPLY[2] ? 'n' : ''}">${o.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(o.contact_reply)}</span>` : '<span class="meta">—</span>';
+  const stCell = o => `<span class="rst rst-${st(o)}">${SL[st(o)]}</span>${o.cond === 'complaint' ? ' <span class="mk n">Complaint</span>' : ''}`;
+  const table = `<div class="otw wdesk"><table class="otbl rdtbl"><thead><tr><th>From</th><th>Order</th><th>Customer</th><th>Area</th><th>Medium</th><th class="n">Payment</th><th>Contact</th><th>Asked</th><th>Checked</th><th>Status</th><th>Time</th></tr></thead><tbody>
+    ${list.map(o => `<tr data-open="${o.id}" class="${zoneCls(o)}"><td>${fromTag(o)}</td><td class="no">${shortNo(o)}</td><td class="cu">${esc(o.customer)}</td><td>${o.area ? esc(o.area) : '<span class="meta">not set</span>'}</td><td><span class="b m">${RTI[o.route] || ''}</span></td>
+      <td class="n">${o.cod ? rs(o.amount) : '<span class="meta">No payment</span>'}</td><td>${con(o)}</td><td>${yn(o.check_asked)}</td><td>${yn(o.check_ok)}</td><td>${stCell(o)}</td><td class="meta">${hm(o.stage_at)}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">Nothing here</td></tr>'}</tbody></table></div>
+    <div class="mlist">${list.map(o => `<div class="mrow ${zoneCls(o)}"><button class="mr-i" data-open="${o.id}"><span class="mr-1">${fromTag(o)}<b>${shortNo(o)}</b><span class="mr-c">${esc(o.customer)}</span></span>
+      <span class="mr-2">${o.area ? '📍 ' + esc(o.area) : '📍 not set'} · ${RTI[o.route] || ''} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}</span><span class="mks" style="margin-top:4px">${marks(o)}</span></button>
+      <div class="mr-a">${stCell(o)}<span class="meta">${hm(o.stage_at)}</span></div></div>`).join('') || '<div class="empty">Nothing here</div>'}</div>`;
+  const tlist = `<div class="list">${rt.sort((a, b) => ts(b.created_at) - ts(a.created_at)).map(t => taskCard(t)).join('') || '<div class="empty">No tasks</div>'}</div>`;
+  return `<div class="big"><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with rider</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'round').length}</b><span>In round now</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'done' && today(o.stage_at)).length}</b><span>Delivered today</span></div></div>
+  <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rdt === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rdt="${k}"><small>${nm}</small><b>${n(k)}</b></button>`).join('')}</div>
+  <div class="zbtns">${[['all', 'All'], ['saeed', 'From Saeed'], ['asif', 'From Asif']].map(([k, nm]) => `<button class="zb zb-${k === 'all' ? 'all' : 'src' + k}${rds === k ? ' on' : ''}" data-rds="${k}">${nm}</button>`).join('')}<button class="zb" data-addtask style="margin-left:auto">+ Rider task</button></div>
+  ${rdt === 'tasks' ? tlist : table}
+  <p class="meta">From 31 Dec 2026. Tap any row to open the order.</p>`;
+}
+
 // Rider report for the owner/manager: overview of days, then one day in tabs
 function renderRiderAdmin(embed = false) {
   if (rview === 'list') {
@@ -492,7 +522,7 @@ function renderRider() {
   const pickO = o => `<div class="rpick${o.urgent ? ' urg' : ''}"><label class="opt"><input type="checkbox" class="pick" data-o="${o.id}" checked><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br>
     <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label><div style="padding:0 0 6px 34px">${areaBtn(o)}</div>${selfDel(o) ? contactRow(o) : ''}</div>`;
   const pickT = t => `<label class="opt"><input type="checkbox" class="pick" data-t="${t.id}" checked><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}</span></span></label>`;
-  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row">${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
+  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row">${o.round_seq ? `<span class="rnum on">${o.round_seq}</span>` : ''}${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
     <div class="meta">${esc(o.address || '')}${o.city ? ', ' + esc(o.city) : ''} · ${RTI[o.route] || RT[o.route]}</div>${o.instructions ? `<div class="meta"><b>Note:</b> ${esc(o.instructions)}</div>` : ''}</button>
     <div style="margin:4px 0">${areaBtn(o)}</div>
     ${selfDel(o) ? contactRow(o) : ''}
@@ -504,12 +534,21 @@ function renderRider() {
   <div class="big"><div class="kpi"><b>${take.length}</b><span>Parcels ready</span></div><div class="kpi"><b>${tOpen.length + onT.length}</b><span>Tasks today</span></div><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with you</span></div></div>
   <div class="cols"><section>
   ${open || onO.length || onT.length ? `<h2>${open ? 'Round ' + open.trip + ' · left ' + hm(open.created_at) : 'Out for delivery'}</h2><p class="sub">At each customer: give the parcel, let them check it, then tap Delivered</p>
-    ${onO.length ? `<div class="list">${onO.map(onCard).join('')}</div>` : ''}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
+    ${onO.length ? `<div class="list">${onO.slice().sort((x, y) => (x.round_seq || 99) - (y.round_seq || 99)).map(onCard).join('')}</div>` : ''}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
     ${open ? `<button class="btn wide" style="margin-top:12px" data-endroute>Round ${open.trip} finished · back at workshop</button>` : ''}` : ''}
-  ${open ? '' : `<h2${onO.length || onT.length ? ' style="margin-top:22px"' : ''}>Plan round ${tripNo}</h2><p class="sub">1) Contact each customer · 2) Tick what you take · 3) Start round</p>${noSlip ? `<p class="warn">${noSlip} parcel(s) packed but label not on yet at the workshop</p>` : ''}
-    ${take.length || tOpen.length ? `${Object.entries(byArea).sort((x, y) => y[1].length - x[1].length).map(([ar, l]) => `<h3 class="rarea">${esc(ar)} <span class="meta">${l.length}</span></h3><div class="opts">${l.map(pickO).join('')}</div>`).join('')}
-      ${tOpen.length ? `<h3 class="rarea">Tasks <span class="meta">${tOpen.length}</span></h3><div class="opts">${tOpen.map(pickT).join('')}</div>` : ''}
-      <button class="btn sky wide" style="margin-top:10px" data-startgo>Start round ${tripNo}</button>` : '<div class="empty">Nothing ready yet</div>'}`}
+  ${open ? '' : !rplan ? `<button class="btn sky wide" style="min-height:58px;font-size:17px;margin-top:${onO.length || onT.length ? 22 : 0}px" data-planr>Plan round ${tripNo}</button>
+      <p class="meta" style="margin-top:6px">${take.length} parcel(s) and ${tOpen.length} task(s) ready${noSlip ? ` · ${noSlip} more being packed` : ''}</p>`
+    : `<div class="rplan"><div class="row"><h2>Plan round ${tripNo}</h2><span class="sp"></span><button class="btn ghost sm" data-planx>Cancel</button></div>
+      <p class="sub"><b>Step 1:</b> tap the parcels you are taking, in the order you will go — first tap = 1st stop</p>
+      ${take.length || tOpen.length ? `${Object.entries(byArea).sort((x, y) => y[1].length - x[1].length).map(([ar, l]) => `<h3 class="rarea">${esc(ar)} <span class="meta">${l.length}</span></h3><div class="list">${l.map(o => { const i = rplan.ids.indexOf(o.id);
+          return `<div class="rsel${i >= 0 ? ' on' : ''}"><button class="rsel-b" data-rsel="${o.id}"><span class="rnum">${i >= 0 ? i + 1 : '+'}</span><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></button><div style="padding:0 8px 6px 50px">${areaBtn(o)}</div></div>`; }).join('')}</div>`).join('')}
+        ${tOpen.length ? `<h3 class="rarea">Tasks <span class="meta">${tOpen.length}</span></h3><div class="list">${tOpen.map(t => { const on = rplan.tids.includes(t.id);
+          return `<div class="rsel${on ? ' on' : ''}"><button class="rsel-b" data-rselt="${t.id}"><span class="rnum">${on ? '✓' : '+'}</span><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}</span></span></button></div>`; }).join('')}</div>` : ''}` : '<div class="empty">Nothing ready yet</div>'}
+      ${rplan.ids.length ? `<h3 style="margin-top:16px">Step 2: your route (${rplan.ids.length} stops)</h3><p class="sub">Change the order with ▲ ▼ · then contact each customer</p>
+        <div class="list">${rplan.ids.map((id, i) => { const o = find(id); if (!o) return ''; return `<div class="rstop"><div class="row"><span class="rnum on">${i + 1}</span>${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="sp"></span>
+          <button class="btn ghost sm" data-rup="${i}" ${i ? '' : 'disabled'} aria-label="Move up">▲</button><button class="btn ghost sm" data-rdown="${i}" ${i < rplan.ids.length - 1 ? '' : 'disabled'} aria-label="Move down">▼</button></div>
+          <div class="meta">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'}${o.address ? ' · ' + esc(o.address) : ''}</div>${selfDel(o) ? contactRow(o) : ''}</div>`; }).join('')}</div>` : ''}
+      ${rplan.ids.length || rplan.tids.length ? `<button class="btn sky wide" style="margin-top:12px;min-height:54px" data-startgo>Step 3: start round ${tripNo} · ${rplan.ids.length} parcels${rplan.tids.length ? ', ' + rplan.tids.length + ' tasks' : ''}</button>` : ''}</div>`}
   ${later.length ? `<h2 style="margin-top:22px">Coming days</h2>${listOf(later, t => taskCard(t))}` : ''}
   ${hold.length ? `<h2 style="margin-top:22px">Not delivered (on hold)</h2><p class="sub">Rameez can see these</p>${listOf(hold)}` : ''}</section>
   <section><h2>Your cash today</h2>${cashSummary()}
@@ -759,7 +798,7 @@ function render() {
     : [['parcels', 'My day'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
-  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (twoBtn('rscr', rscr, ['report', 'Rider report'], ['screen', "Rider's screen"]) + (rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
+  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['dash', 'Dashboard'], ['report', 'Day report'], ['screen', "Rider's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
     : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
@@ -1090,6 +1129,8 @@ document.addEventListener('click', async e => {
   else if (d.phz) { ph.z = d.phz; render(); }
   else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
   else if (d.rscr) { rscr = d.rscr; render(); }
+  else if (d.rdt) { rdt = d.rdt; render(); }
+  else if (d.rds) { rds = d.rds; render(); }
   else if (d.tlz) { tl.z = d.tlz; render(); }
   else if (d.unpick) { const [id, i] = d.unpick.split(':'); pend[id]?.splice(Number(i), 1); showPend(id); pendSave(id); }
   else if (d.tlday) { tl.day = d.tlday; tl.rows = null; render(); }
@@ -1191,8 +1232,8 @@ document.addEventListener('click', async e => {
   // rider round (new flow)
   else if (d.creply) { const [id, r] = d.creply.split('|'); t.disabled = true; const p = await getPos(); await rpc('rider_contact', { p_order: Number(id), p_via: cvia[id] || 'call', p_reply: r, ...gp(p) }, 'Reply saved'); }
   else if (d.startgo !== undefined) {
-    const os = [...document.querySelectorAll('.pick[data-o]:checked')].map(c => Number(c.dataset.o)), tsk = [...document.querySelectorAll('.pick[data-t]:checked')].map(c => Number(c.dataset.t));
-    if (!os.length && !tsk.length) return toast('Tick at least one parcel or task');
+    const os = rplan ? rplan.ids.slice() : [], tsk = rplan ? rplan.tids.slice() : [];
+    if (!os.length && !tsk.length) return toast('Choose at least one parcel or task');
     const nc = os.map(find).filter(o => o && selfDel(o) && !o.contact_at).length;
     const lastBack = [...rlog].reverse().find(l => ['arrived', 'end_route'].includes(l.kind)), wm = lastBack ? Math.round((Date.now() - ts(lastBack.created_at)) / 6e4) : 0;
     rstart.os = os; rstart.tsk = tsk; rstart.wm = wm;
@@ -1204,7 +1245,9 @@ document.addEventListener('click', async e => {
       <div class="acts"><button class="btn sky" data-savestart>Start round</button>${back}</div>`); }
   else if (d.savestart !== undefined) { if (!$('wwr').value.trim() && !pend.vc?.length) return toast('Write or record what you did at the workshop'); t.disabled = true; const [ph, p] = await Promise.all([upload('ph', 'rounds'), getPos()]), vc = await uploadAll('vc', 'voice');
     const why = [$('wwr').value.trim(), vc.length ? '🎤 voice note' : ''].filter(Boolean).join(' · ');
+    await sb.rpc('round_order', { p_orders: rstart.os });
     const ok = await rpc('start_route', { p_orders: rstart.os, p_tasks: rstart.tsk, ...gp(p), p_photo: ph, p_wait_reason: why || null, p_wait_min: rstart.wm }, 'Round started. Drive safe!');
+    if (ok !== false) rplan = null;
     if (ok !== false && vc.length) for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } }
   else if (d.rdel) { const o = find(d.rdel); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: delivered</h3><p class="meta">${esc(areaOf(o))} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
       <p class="meta">Fill these in any order — each one is optional</p>
@@ -1240,6 +1283,11 @@ document.addEventListener('click', async e => {
     t.disabled = true; const vc = await uploadAll('vc', 'voice');
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
+  else if (d.planr !== undefined) { rplan = { ids: [], tids: [] }; render(); }
+  else if (d.planx !== undefined) { rplan = null; render(); }
+  else if (d.rsel) { const id = Number(d.rsel), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); render(); }
+  else if (d.rselt) { const id = Number(d.rselt), i = rplan.tids.indexOf(id); i >= 0 ? rplan.tids.splice(i, 1) : rplan.tids.push(id); render(); }
+  else if (d.rup || d.rdown) { const i = Number(d.rup || d.rdown), j = d.rup ? i - 1 : i + 1, a = rplan.ids; [a[i], a[j]] = [a[j], a[i]]; render(); }
   else if (d.setarea) { const o = find(d.setarea); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: area</h3><label class="field">Area name<input type="text" id="arn" value="${esc(o.area || '')}" placeholder="e.g. DHA Phase 6, Gulshan Block 13"></label>
       <label class="field">Address (optional)<input type="text" id="adr" value="${esc(o.address || '')}"></label><div class="acts"><button class="btn sky" data-savearea="${o.id}">Save</button>${back}</div>`); }
   else if (d.savearea) { const a = $('arn').value.trim(); if (!a) return toast('Write the area'); t.disabled = true; await rpc('set_area', { p_order: Number(d.savearea), p_area: a, p_address: $('adr').value.trim() }, 'Area saved'); }
