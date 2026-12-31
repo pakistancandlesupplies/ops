@@ -1194,10 +1194,10 @@ document.addEventListener('click', async e => {
     open(`<h3>Start round · ${os.length} parcels${tsk.length ? ', ' + tsk.length + ' tasks' : ''}</h3>${nc ? `<p class="warn">${nc} customer(s) not contacted yet</p>` : ''}
       ${photoField('Photo: parcels on the bike')}
       <div class="field"><span>Workshop wait: <b>${wm ? fmtM(wm) : '—'}</b></span></div>
-      <label class="field">At the workshop: what did you do / why so long? (optional)<input type="text" id="wwr" placeholder="e.g. waited for a parcel to be packed"></label>
-      ${voiceField('Or say it in a voice note (optional)')}
+      <label class="field">What did you do at the workshop? (required)<input type="text" id="wwr" placeholder="e.g. waited for a parcel to be packed"></label>
+      ${voiceField('Or say it in a voice note')}
       <div class="acts"><button class="btn sky" data-savestart>Start round</button>${back}</div>`); }
-  else if (d.savestart !== undefined) { t.disabled = true; const [ph, p] = await Promise.all([upload('ph', 'rounds'), getPos()]), vc = await uploadAll('vc', 'voice');
+  else if (d.savestart !== undefined) { if (!$('wwr').value.trim() && !pend.vc?.length) return toast('Write or record what you did at the workshop'); t.disabled = true; const [ph, p] = await Promise.all([upload('ph', 'rounds'), getPos()]), vc = await uploadAll('vc', 'voice');
     const why = [$('wwr').value.trim(), vc.length ? '🎤 voice note' : ''].filter(Boolean).join(' · ');
     const ok = await rpc('start_route', { p_orders: rstart.os, p_tasks: rstart.tsk, ...gp(p), p_photo: ph, p_wait_reason: why || null, p_wait_min: rstart.wm }, 'Round started. Drive safe!');
     if (ok !== false && vc.length) for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } }
