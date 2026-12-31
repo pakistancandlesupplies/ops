@@ -69,7 +69,7 @@ function custMsg(o) {
   else if (o.stage === 'dispatched') {
     if (RIDER_RT.includes(o.route)) { en = 'Your order is out for delivery and will reach you today.'; ur = 'Aapka order delivery ke liye nikal chuka hai aur aaj aap tak pohanch jayega.'; }
     else if (o.route === 'daraz' || o.channel === 'Daraz') { en = 'Your order has been handed over to Daraz for delivery.'; ur = 'Aapka order delivery ke liye Daraz ke hawale kar diya gaya hai.'; }
-    else { const tr = trackLine(o), tl = tk ? `\nTracking number: ${tk}` : '';
+    else { const tr = trackLine(o), tl = `\nCourier: ${R[o.route] || 'Courier'}` + (tk ? `\nTracking number: ${tk}` : '');
       en = (tr ? tr[0] : `Your order has been dispatched via ${R[o.route] || 'courier'}.`) + tl + (o.route === 'leopards' && tk ? `\nTrack: ${TRACK_URL}` : '');
       ur = (tr ? tr[1] : `Aapka order ${R[o.route] || 'courier'} se rawana ho gaya hai.`) + tl; }
   }
