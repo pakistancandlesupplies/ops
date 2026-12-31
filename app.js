@@ -6,7 +6,7 @@ const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
 const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', packing: 'Workshop', rider: 'Rider', courier: 'Leopards' };
 const ST = { new: 'New order', printed: 'Printed', packed: 'Packed', ready: 'Label on', dispatched: 'In transit', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled' };
 const FLOW = ['new', 'printed', 'packed', 'ready', 'dispatched', 'delivered'];
-const CH = { PCS: 'PCS', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez client' };
+const CH = { PCS: 'PCS', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez client', Candle: 'Candle dept (Asif)' };
 const RT = { rider: 'Own rider', local: 'Local courier', rickshaw: 'Rickshaw', postex: 'PostEx', leopards: 'Leopards', pickup: 'Customer pickup', daraz: 'Daraz' };
 const RIDER_RT = ['rider', 'local', 'rickshaw'];
 const SERVICES = ['Economy', 'Overnight', 'Overland', 'Flex Economy', 'Leopard Box'];
@@ -17,7 +17,7 @@ const FAIL = ['Customer not available', 'Phone off / not answering', 'Address no
 const EXP = ['Petrol', 'Bike repair / puncture', 'Carton / packing material', 'Item bought for workshop', 'Parking / toll', 'Other'];
 const TK = { delivery: 'Delivery', pickup: 'Pickup', errand: 'Errand (chakkar)', exchange: 'Exchange / return' };
 const PAY = { cash: 'Cash', online: 'Online transfer', cheque: 'Cheque', none: 'No payment' };
-const LOGK = { arrived: 'Reached workshop', start_route: 'Left on route', delivered: 'Delivered', failed: 'Not delivered', handed: 'Handed over', task_done: 'Done', task_failed: 'Not done', end_route: 'Route finished' };
+const LOGK = { contact: 'Contacted customer', out: 'Duty finished (Out)', arrived: 'In · reached workshop', start_route: 'Round started', delivered: 'Delivered', failed: 'Not delivered', handed: 'Handed over', task_done: 'Done', task_failed: 'Not done', end_route: 'Round finished' };
 const LATE = { new: 180, printed: 120, packed: 120, ready: 240 };
 const COD_LIMIT = 30000;
 const TRACK_URL = 'https://leopardscourier.com/leopards-tracking';
@@ -44,7 +44,7 @@ const urgentFirst = (a, b) => (b.urgent - a.urgent) || ts(a.created_at) - ts(b.c
 const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); else if (d.length === 10 && d.startsWith('3')) d = '92' + d; return d; };
 const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards Courier se rawana ho gaya hai.\nTracking number: ${o.tracking}\nTrack: ${TRACK_URL}\n\nPakistan Candle Supplies`;
 
-let alerts = [];
+let alerts = [], rscr = 'report';
 let me = null, orders = [], cash = [], tasks = [], rlog = [], files = [], pays = [], cp = [], cd = {};
 let flashId = 0, wzone = 'all', tab = 'workshop', wtab = 'all', wsrc = 'all', f = { ch: 'all', st: 'all', rt: 'all', q: '' };
 let ksub = 'orders', lsub = 'orders', hstep = 'work', msub = 'all';
@@ -322,15 +322,16 @@ function renderRiderAdmin(embed = false) {
   const subs = [['sum', 'Summary'], ['stops', `Deliveries (${stops.length})`], ['cash', `Cash (${nCash})`], ['time', 'Timeline']];
   let prev = null, body = '';
   if (rsub === 'sum') body = `<div class="big"><div class="kpi"><b>${arr ? hm(arr.created_at) : '—'}</b><span>Reached workshop</span></div>
-      <div class="kpi${arr && st1 && ts(st1.created_at) - ts(arr.created_at) > 45 * 60000 ? ' act' : ''}"><b>${arr && st1 ? dur(ts(st1.created_at) - ts(arr.created_at)) : '—'}</b><span>Waited at workshop</span></div>
+      <div class="kpi${arr && st1 && ts(st1.created_at) - ts(arr.created_at) > 45 * 60000 ? ' act' : ''}"><b>${arr && st1 ? dur(ts(st1.created_at) - ts(arr.created_at)) : '—'}</b><span>Workshop wait (before round 1)</span></div>
       <div class="kpi${bad.length ? ' act' : ''}"><b>${ok.length} / ${bad.length}</b><span>Done / not done</span></div></div>${cashSummary()}
       ${bad.length ? `<h2>Not done</h2>${bad.map(l => `<div class="card st-returned"><div class="row"><b>${esc(l.label)}</b><span class="sp meta">${hm(l.created_at)}</span></div><div class="warn">${esc(l.note || '')}</div></div>`).join('')}` : ''}`;
   else if (rsub === 'stops') body = stops.length ? `<div class="list">${stops.map(l => { const good = ['delivered', 'handed', 'task_done'].includes(l.kind);
-      return `<div class="card ${good ? 'st-delivered' : 'st-returned'}"><div class="row"><span class="tag ${good ? 'paid' : 'cod'}">${good ? '✓' : '✗'} ${LOGK[l.kind]}</span><b>${esc(l.label || '')}</b><span class="sp meta">${hm(l.created_at)}</span></div>${l.note ? `<div class="meta">${esc(l.note)}</div>` : ''}${l.lat ? `<div>${mapLink(l.lat, l.lng)}</div>` : ''}</div>`; }).join('')}</div>` : '<div class="empty">No deliveries on this day</div>';
+      const ro = l.ref?.startsWith('O:') ? find(Number(l.ref.slice(2))) : null;
+      return `<div class="card ${good ? 'st-delivered' : 'st-returned'}"><div class="row"><span class="tag ${good ? 'paid' : 'cod'}">${good ? '✓' : '✗'} ${LOGK[l.kind]}</span><b>${esc(l.label || '')}</b><span class="sp meta">${hm(l.created_at)}</span></div>${ro ? `<div class="mks">${marks(ro)}${ro.contact_reply ? ` <span class="meta">${ro.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(ro.contact_reply)} ${hm(ro.contact_at)}</span>` : ''}</div>${ro.cond === 'complaint' ? `<div class="warn">Complaint: ${esc(ro.cond_note || 'see voice note')}</div>` : ''}` : ''}${l.note ? `<div class="meta">${esc(l.note)}</div>` : ''}${l.lat ? `<div>${mapLink(l.lat, l.lng)}</div>` : ''}</div>`; }).join('')}</div>` : '<div class="empty">No deliveries on this day</div>';
   else if (rsub === 'cash') body = `${cashSummary()}${cashRows(true)}<div class="acts" style="margin:10px 0"><button class="btn ghost" data-cash="received">Cash given to rider</button></div>`;
   else body = (L.length ? `<ul class="tl">${L.map(l => { const gap = prev ? dur(ts(l.created_at) - ts(prev.created_at)) : ''; prev = l;
       return `<li class="${['failed', 'task_failed'].includes(l.kind) ? 'hot' : ''}"><b>${hm(l.created_at)} · ${LOGK[l.kind]}${l.kind === 'start_route' ? ' ' + l.trip : ''}</b>${gap ? ` <span class="meta">(+${gap})</span>` : ''}
-        <div>${esc(l.label || '')}</div>${l.note ? `<div class="meta" style="white-space:pre-line">${esc(l.note)}</div>` : ''}<div>${mapLink(l.lat, l.lng)}</div></li>`; }).join('')}</ul>` : '<div class="empty">No rider activity on this day</div>')
+        <div>${esc(l.label || '')}</div>${l.note ? `<div class="meta" style="white-space:pre-line">${esc(l.note)}</div>` : ''}${l.kind === 'start_route' && (l.wait_min || l.wait_reason) ? `<div class="meta">Workshop wait ${l.wait_min ? fmtM(l.wait_min) : ''}${l.wait_reason ? ' · ' + esc(l.wait_reason) : ''}</div>` : ''}${l.photo_path ? img(l.photo_path) : ''}<div>${mapLink(l.lat, l.lng)}</div></li>`; }).join('')}</ul>${dayMap(L)}` : '<div class="empty">No rider activity on this day</div>')
       + (doneT.some(t => t.status === 'failed') ? `<h2 style="margin-top:18px">Plan again</h2>${listOf(doneT.filter(t => t.status === 'failed'), t => taskCard(t, `<button class="btn sky wide" data-reopen="${t.id}">Plan again for today</button>`))}` : '');
   return `<div class="row" style="margin-bottom:10px"><button class="btn ghost" data-rback>‹ All days</button><h2>${dayLabel(rday)}</h2><input type="date" id="rday" value="${rday}" style="width:auto" aria-label="Day"></div>
   <div class="steps" style="grid-template-columns:repeat(4,minmax(0,1fr))">${subs.map(([k, n], i) => `<button class="s-${['stock', 'slip', 'pack', 'dispatch'][i]}" data-rsub="${k}" aria-pressed="${rsub === k}"><span style="font-size:13px;font-weight:600">${n}</span></button>`).join('')}</div>
@@ -389,7 +390,7 @@ function renderPacking(admin = false) {
   const KHI = o => /karachi|\bkhi\b|کراچی/i.test(o.city || '');
   const ZN = [['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']];
   const inZone = (o, z) => z === 'all' || (z === 'khi' ? (KHI(o) || o.channel === 'Daraz') : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
-  const allOpen = orders.filter(o => live(o) && o.stage !== 'dispatched');
+  const allOpen = orders.filter(o => live(o) && o.stage !== 'dispatched' && o.channel !== 'Candle');
   const open_ = allOpen.filter(o => inZone(o, wzone));
   const stepOf = o => o.blocked ? 'hold' : ONEXT(o) === 2 && o.stock_status === 'short' ? 'wait' : ({ 1: 'print', 2: 'stock', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship' })[ONEXT(o)];
   const gone = orders.filter(o => ['dispatched', 'delivered'].includes(o.stage) && today(o.stage_at));
@@ -398,7 +399,7 @@ function renderPacking(admin = false) {
   if (!TL.some(t => t[0] === wtab)) wtab = 'all';
   // orders that have left the workshop: all in route, and delivered in the last 7 days
   const wk = Date.now() - 7 * 864e5;
-  const outR = orders.filter(o => o.stage === 'dispatched' && inZone(o, wzone)), outD = orders.filter(o => o.stage === 'delivered' && ts(o.stage_at) >= wk && inZone(o, wzone));
+  const outR = orders.filter(o => o.stage === 'dispatched' && o.channel !== 'Candle' && inZone(o, wzone)), outD = orders.filter(o => o.stage === 'delivered' && o.channel !== 'Candle' && ts(o.stage_at) >= wk && inZone(o, wzone));
   const cnt = k => k === 'all' ? open_.length : k === 'route' ? outR.length : k === 'done' ? outD.length : open_.filter(o => stepOf(o) === k).length;
   const order = { print: 1, stock: 2, wait: 3, qci: 4, qcm: 5, pack: 6, label: 7, ship: 8, hold: 9 };
   const outTab = wtab === 'route' || wtab === 'done';
@@ -453,6 +454,19 @@ function tripState() {
   for (const l of rlog) { if (l.kind === 'start_route') open = l; if (l.kind === 'end_route') open = null; }
   return { arrived, open };
 }
+const REPLY = ['Yes, at home', 'Come later', 'No answer'];
+const cvia = {}, rstart = {};
+const riderMsg = o => `Assalam o alaikum! Pakistan Candle Supplies se aap ka parcel (${shortNo(o)}) le kar aa raha hoon. Kya aap ghar par hain?`;
+// contact row: WhatsApp / Call, then the customer's reply
+const contactRow = o => `<div class="rcon">${o.contact_reply ? `<span class="pill ${o.contact_reply === REPLY[0] ? 'ok' : o.contact_reply === REPLY[2] ? 'cod' : 'st'}">${o.contact_via === 'whatsapp' ? '💬' : '📞'} ${esc(o.contact_reply)} · ${hm(o.contact_at)}</span>` : '<span class="meta">Not contacted yet</span>'}
+  <div class="rcon-a">${o.phone ? `<a class="btn ghost sm" data-cvia="${o.id}:whatsapp" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(riderMsg(o))}">💬 WhatsApp</a><a class="btn ghost sm" data-cvia="${o.id}:call" href="tel:${esc(o.phone)}">📞 Call</a>` : '<span class="meta">No phone</span>'}</div>
+  <div class="rcon-r">${REPLY.map(r => `<button class="chip${o.contact_reply === r ? ' on' : ''}" data-creply="${o.id}|${r}">${r}</button>`).join('')}</div></div>`;
+// rider record starts 31 Dec 2026; Daraz parcels are handed to Daraz, not delivered to the customer
+const RIDER_FROM = '2026-12-31';
+const selfDel = o => o.route === 'rider' && o.channel !== 'Daraz';
+const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not set'));
+// marks for the report: contacted · checked · delivered
+const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
 function renderRider() {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
@@ -460,30 +474,63 @@ function renderRider() {
   const noSlip = orders.filter(o => ['packed', 'ready'].includes(o.stage) && RIDER_RT.includes(o.route) && !o.slip_on).length;
   const tOpen = tasks.filter(t => t.status === 'open' && t.due_day <= todayPK()).sort(urgentFirst);
   const later = tasks.filter(t => t.status === 'open' && t.due_day > todayPK());
-  const onO = orders.filter(o => o.stage === 'dispatched' && RIDER_RT.includes(o.route) && !o.blocked && !handed.has('O:' + o.id));
+  const onO = orders.filter(o => o.stage === 'dispatched' && RIDER_RT.includes(o.route) && !o.blocked && !handed.has('O:' + o.id) && pkDate(o.stage_at) >= RIDER_FROM);
   const onT = tasks.filter(t => t.status === 'onroute');
-  const hold = orders.filter(o => o.blocked && o.stage === 'dispatched');
-  const pick = (k, id, label, sub, u) => `<label class="opt"><input type="checkbox" class="pick" data-${k}="${id}" checked><span><b>${esc(label)}</b>${u ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${sub}</span></span></label>`;
-  const onCard = o => card(o, `<div class="meta">${esc(o.address || '')}${o.phone ? ` · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a>` : ''}</div>` + (o.route === 'rider'
-    ? `<div class="acts"><button class="btn sky" data-stop="${o.id}">Delivered</button><button class="btn hotb" data-fail="${o.id}">Not delivered</button></div>`
-    : `<div class="acts"><button class="btn sky" data-hand="${o.id}">Handed to ${o.route === 'rickshaw' ? 'rickshaw' : 'courier'}</button><button class="btn hotb" data-fail="${o.id}">Not handed</button></div>`));
-  return `${!arrived && !open ? `<button class="btn sky wide" style="min-height:64px;font-size:18px;margin-bottom:14px" data-arrive>I reached the workshop</button>` : ''}
+  const hold = orders.filter(o => o.blocked && o.stage === 'dispatched' && pkDate(o.stage_at) >= RIDER_FROM);
+  const rpid = isAdmin() ? (people.find(p => /sohaib/i.test(p.name))?.id || 3) : me?.person_id;
+  const a = rpid ? att.find(x => x.person_id === rpid && x.day === todayPK()) : null;
+  const isIn = arrived || a?.check_in, isOut = !!a?.check_out;
+  // workshop wait: since the last In / round finished
+  const lastBack = [...rlog].reverse().find(l => ['arrived', 'end_route'].includes(l.kind));
+  const waitMin = !open && lastBack ? Math.round((Date.now() - ts(lastBack.created_at)) / 6e4) : 0;
+  const tripNo = (rlog.filter(l => l.kind === 'start_route').length || 0) + 1;
+  const byArea = {}; take.forEach(o => (byArea[areaOf(o)] = byArea[areaOf(o)] || []).push(o));
+  const pickO = o => `<div class="rpick${o.urgent ? ' urg' : ''}"><label class="opt"><input type="checkbox" class="pick" data-o="${o.id}" checked><span><b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br>
+    <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label>${selfDel(o) ? contactRow(o) : ''}</div>`;
+  const pickT = t => `<label class="opt"><input type="checkbox" class="pick" data-t="${t.id}" checked><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}</span></span></label>`;
+  const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row"><b>${shortNo(o)} · ${esc(o.customer)}</b><span class="tag">${esc(areaOf(o))}</span><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
+    <div class="meta">${esc(o.address || '')}${o.city ? ', ' + esc(o.city) : ''} · ${RTI[o.route] || RT[o.route]}</div>${o.instructions ? `<div class="meta"><b>Note:</b> ${esc(o.instructions)}</div>` : ''}</button>
+    ${selfDel(o) ? contactRow(o) : ''}
+    <div class="acts">${selfDel(o) ? `<button class="btn sky" data-rdel="${o.id}">Delivered</button><button class="btn hotb" data-rfail="${o.id}">Not delivered</button>`
+      : `<button class="btn sky" data-rhand="${o.id}">Handed to ${o.channel === 'Daraz' ? 'Daraz' : o.route === 'rickshaw' ? 'rickshaw' : 'courier'}</button><button class="btn hotb" data-rfail="${o.id}">Not handed</button>`}<button class="btn ghost sm" data-rnote="${o.id}">🎤 Note</button></div></div>`;
+  const inBtn = !isIn && !isAdmin() ? `<button class="btn sky wide" style="min-height:64px;font-size:18px;margin-bottom:14px" data-arrive>In · I reached the workshop</button>` : '';
+  const timeLine = isIn ? `<div class="clockc"><div><b>My time today</b><span class="meta">${a?.check_in ? 'In ' + hm(a.check_in) : 'In'}${isOut ? ' · Out ' + hm(a.check_out) : ''} · Duty 10:30 am – 9:30 pm</span></div>${isOut ? '<span class="pill ok">Done for today</span>' : open || isAdmin() ? '' : '<button class="btn hotb" data-riderout>Out</button>'}</div>` : isAdmin() ? '<div class="clockc"><div><b>Rider not In yet today</b><span class="meta">Duty 10:30 am – 9:30 pm</span></div></div>' : '';
+  return `${inBtn}${timeLine}
   <div class="big"><div class="kpi"><b>${take.length}</b><span>Parcels ready</span></div><div class="kpi"><b>${tOpen.length + onT.length}</b><span>Tasks today</span></div><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with you</span></div></div>
   <div class="cols"><section>
-  ${open || onO.length || onT.length ? `<h2>${open ? 'On route ' + open.trip + ' · left ' + hm(open.created_at) : 'Out for delivery'}</h2><p class="sub">Update each stop as soon as it is done</p>
-    ${listOf(onO, onCard, '')}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
-    ${open ? `<button class="btn wide" style="margin-top:12px" data-endroute>Route finished</button>` : ''}` : ''}
-  ${open ? '' : `<h2${onO.length || onT.length ? ' style="margin-top:22px"' : ''}>Start a route</h2><p class="sub">Tick what you are taking, then tap Start route</p>${noSlip ? `<p class="warn">${noSlip} parcel(s) packed but slip not on yet at the workshop</p>` : ''}
-    ${take.length || tOpen.length ? `<div class="opts">${take.map(o => pick('o', o.id, `${o.code} · ${o.customer}`, `${esc(o.city)} · ${RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'} · ready ${ago(o.stage_at)}`, o.urgent)).join('')}
-      ${tOpen.map(t => pick('t', t.id, t.title, `${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}`, t.urgent)).join('')}</div>
-      <button class="btn sky wide" data-startroute>Start route</button>` : '<div class="empty">Nothing ready yet</div>'}`}
-  ${!open && tOpen.length ? `<h2 style="margin-top:22px">Today's tasks</h2>${listOf(tOpen, t => taskCard(t))}` : ''}
+  ${open || onO.length || onT.length ? `<h2>${open ? 'Round ' + open.trip + ' · left ' + hm(open.created_at) : 'Out for delivery'}</h2><p class="sub">At each customer: give the parcel, let them check it, then tap Delivered</p>
+    ${onO.length ? `<div class="list">${onO.map(onCard).join('')}</div>` : ''}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
+    ${open ? `<button class="btn wide" style="margin-top:12px" data-endroute>Round ${open.trip} finished · back at workshop</button>` : ''}` : ''}
+  ${open ? '' : `<h2${onO.length || onT.length ? ' style="margin-top:22px"' : ''}>Plan round ${tripNo}</h2><p class="sub">1) Contact each customer · 2) Tick what you take · 3) Start round</p>${noSlip ? `<p class="warn">${noSlip} parcel(s) packed but label not on yet at the workshop</p>` : ''}
+    ${take.length || tOpen.length ? `${Object.entries(byArea).sort((x, y) => y[1].length - x[1].length).map(([ar, l]) => `<h3 class="rarea">${esc(ar)} <span class="meta">${l.length}</span></h3><div class="opts">${l.map(pickO).join('')}</div>`).join('')}
+      ${tOpen.length ? `<h3 class="rarea">Tasks <span class="meta">${tOpen.length}</span></h3><div class="opts">${tOpen.map(pickT).join('')}</div>` : ''}
+      <button class="btn sky wide" style="margin-top:10px" data-startgo>Start round ${tripNo}</button>` : '<div class="empty">Nothing ready yet</div>'}`}
   ${later.length ? `<h2 style="margin-top:22px">Coming days</h2>${listOf(later, t => taskCard(t))}` : ''}
-  ${hold.length ? `<h2 style="margin-top:22px">Not delivered (on hold)</h2><p class="sub">Manager can see these</p>${listOf(hold)}` : ''}</section>
+  ${hold.length ? `<h2 style="margin-top:22px">Not delivered (on hold)</h2><p class="sub">Rameez can see these</p>${listOf(hold)}` : ''}</section>
   <section><h2>Your cash today</h2>${cashSummary()}
   <div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
   ${cashRows(false)}</section></div>`;
 }
+// voice note: tap to record, tap again to stop (kept like a photo until Save)
+const voiceField = (label = 'Voice note (optional)', id = 'vc') => { pend[id] = []; pendKey[id] = null;
+  return `<div class="field"><span>${label}</span><div class="vrec"><button type="button" class="btn ghost" data-rec="${id}">🎤 Record</button><span class="meta" id="${id}t"></span></div><div class="pstrip" id="${id}s"></div><span class="meta" id="${id}n"></span></div>`; };
+let rec = null;
+async function toggleRec(id, btn) {
+  if (rec) { rec.r.stop(); return; }
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This phone cannot record here');
+  let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (_) { return toast('Allow the microphone to record'); }
+  const r = new MediaRecorder(st), ch = [], t0 = Date.now();
+  rec = { r, id }; btn.textContent = '⏹ Stop'; btn.classList.add('hotb');
+  const tick = setInterval(() => { const e = $(id + 't'); if (e) e.textContent = 'Recording… ' + Math.round((Date.now() - t0) / 1000) + 's'; }, 500);
+  r.ondataavailable = e => e.data.size && ch.push(e.data);
+  r.onstop = () => { clearInterval(tick); st.getTracks().forEach(x => x.stop()); rec = null; btn.textContent = '🎤 Record again'; btn.classList.remove('hotb'); if ($(id + 't')) $(id + 't').textContent = '';
+    const type = (r.mimeType || 'audio/webm').split(';')[0], ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+    if (ch.length) pickFiles(id, [new File(ch, 'voice.' + ext, { type })], true); };
+  r.start();
+}
+// whole day's path on Google Maps (every tap that had a location)
+const dayMap = L => { const pts = L.filter(l => l.lat).map(l => l.lat.toFixed(5) + ',' + l.lng.toFixed(5)); return pts.length > 1 ? `<a class="btn ghost wide" style="margin-top:10px;text-decoration:none;display:grid;place-items:center" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/${pts.slice(0, 25).join('/')}">🗺 Day route on map (${pts.length} points)</a>` : ''; };
+const aud = p => p ? `<audio class="aud" controls preload="none" data-img="${esc(p)}"></audio>` : '';
 
 // ---------- Leopards (Altaf bhai) ----------
 function renderCourier() {
@@ -502,7 +549,10 @@ function renderCourier() {
 // Shift 9:00 am – 7:00 pm (600 min). Short = less time, extra = overtime
 const SHIFT_MIN = 600;
 const fmtM = m => m ? `${Math.floor(m / 60) ? Math.floor(m / 60) + 'h ' : ''}${m % 60}m`.replace(/ 0m$/, '') : '—';
-const shiftOf = a => { if (!a?.check_in || !a?.check_out) return null; const w = Math.round((ts(a.check_out) - ts(a.check_in)) / 6e4); return { w, less: Math.max(0, SHIFT_MIN - w), over: Math.max(0, w - SHIFT_MIN) }; };
+// duty rules per person: below duty_min = less time, above duty_max = overtime (rider: 10 h / 11 h)
+const duty = pid => { const p = people.find(x => x.id === pid) || {}; return { min: p.duty_min || SHIFT_MIN, max: p.duty_max || SHIFT_MIN, from: p.duty_from || '9:00 am', to: p.duty_to || '7:00 pm' }; };
+const dutyTxt = pid => { const d = duty(pid); return `Duty ${d.from} – ${d.to}` + (d.min === d.max ? ` (${d.min / 60} hours)` : ` · less than ${d.min / 60} h = less time, more than ${d.max / 60} h = overtime`); };
+const shiftOf = (a, pid) => { if (!a?.check_in || !a?.check_out) return null; const d = duty(pid ?? a.person_id), w = Math.round((ts(a.check_out) - ts(a.check_in)) / 6e4); return { w, less: Math.max(0, d.min - w), over: Math.max(0, w - d.max) }; };
 function monthTable(pid) {
   const recs = att.filter(a => a.person_id === pid);
   if (!recs.length) return '<div class="empty">No days yet this month</div>';
@@ -512,7 +562,7 @@ function monthTable(pid) {
   let tw = 0, tl = 0, to = 0, nd = 0, ns = 0;
   const dl = d => new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short', weekday: 'short' });
   const body = days.reverse().map(d => { const a = recs.find(x => x.day === d), sun = new Date(d + 'T12:00:00Z').getUTCDay() === 0;
-    if (!a && sun) { tw += SHIFT_MIN; ns++; return `<tr class="sun"><td>${dl(d)}</td><td colspan="2">Sunday off</td><td>${fmtM(SHIFT_MIN)}</td><td class="meta" colspan="2">counted as full day</td></tr>`; }
+    if (!a && sun) { tw += duty(pid).min; ns++; return `<tr class="sun"><td>${dl(d)}</td><td colspan="2">Sunday off</td><td>${fmtM(duty(pid).min)}</td><td class="meta" colspan="2">counted as full day</td></tr>`; }
     if (!a) return `<tr class="abs"><td>${dl(d)}</td><td colspan="5" class="meta">No record</td></tr>`;
     const r = shiftOf(a); if (r) { tw += r.w; tl += r.less; to += r.over; nd++; }
     return `<tr><td>${dl(d)}</td><td>${hm(a.check_in)}</td><td>${hm(a.check_out)}</td>
@@ -520,7 +570,7 @@ function monthTable(pid) {
   const net = to - tl;
   return `<div style="overflow-x:auto"><table class="tbl atbl"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Less time</th><th>Overtime</th></tr></thead><tbody>${body}</tbody>
     <tfoot><tr><td><b>Total</b> <span class="meta">${nd} days${ns ? ' + ' + ns + (ns > 1 ? ' Sundays' : ' Sunday') : ''}</span></td><td></td><td></td><td><b>${fmtM(tw)}</b></td><td class="minus"><b>${tl ? '−' + fmtM(tl) : '—'}</b></td><td class="plus"><b>${to ? '+' + fmtM(to) : '—'}</b></td></tr>
-    <tr><td colspan="4" class="meta">Net against 10-hour days</td><td colspan="2"><b class="${net >= 0 ? 'plus' : 'minus'}">${net >= 0 ? '+' : '−'}${Math.abs(net) ? fmtM(Math.abs(net)) : '0m'}</b></td></tr></tfoot></table></div>`;
+    <tr><td colspan="4" class="meta">Net (overtime − less time)</td><td colspan="2"><b class="${net >= 0 ? 'plus' : 'minus'}">${net >= 0 ? '+' : '−'}${Math.abs(net) ? fmtM(Math.abs(net)) : '0m'}</b></td></tr></tfoot></table></div>`;
 }
 function myClock() {
   if (isAdmin() || !me?.person_id) return '';
@@ -533,7 +583,7 @@ function renderAttendance() {
   if (!isAdmin()) {
     return `<section><h2>My time</h2><p class="sub">Tap In when you arrive and Out when you leave. The time is saved by itself.</p>
     ${me?.person_id ? myClock() : '<div class="empty">Your account is not linked yet — ask Rameez</div>'}
-    ${me?.person_id ? `<h3 style="margin-top:18px">This month</h3><p class="sub">Duty 9:00 am – 7:00 pm (10 hours)</p>${monthTable(me.person_id)}` : ''}</section>`;
+    ${me?.person_id ? `<h3 style="margin-top:18px">This month</h3><p class="sub">${dutyTxt(me.person_id)}</p>${monthTable(me.person_id)}` : ''}</section>`;
   }
   const day = todayPK();
   const row = pid => att.find(a => a.person_id === pid && a.day === day);
@@ -544,7 +594,7 @@ function renderAttendance() {
   if (isAdmin()) {
     const days = [...new Set(att.map(a => a.day))].sort().reverse();
     const hrs = a => a?.check_in && a?.check_out ? ((ts(a.check_out) - ts(a.check_in)) / 36e5).toFixed(1) + 'h' : '';
-    month = `<h2 style="margin-top:24px">This month</h2><p class="sub">Duty 9:00 am – 7:00 pm (10 hours). Fewer minutes = less time, extra minutes = overtime.</p>${people.map(p => `<h3 style="margin-top:14px">${esc(p.name)}</h3>${monthTable(p.id)}`).join('')}
+    month = `<h2 style="margin-top:24px">This month</h2>${people.map(p => `<h3 style="margin-top:14px">${esc(p.name)}</h3><p class="sub">${dutyTxt(p.id)}</p>${monthTable(p.id)}`).join('')}
     <div class="acts" style="margin-top:12px"><button class="btn ghost" data-addperson>+ Add person</button></div>`;
   }
   return `<section><h2>Today's attendance</h2><p class="sub">Tap when someone arrives and when they leave. Time is saved automatically.</p><div class="list">${list || '<div class="empty">No people added</div>'}</div>${month}</section>`;
@@ -643,9 +693,9 @@ function stepper(o) {
     const label = i < cur && !cx ? (k === 'qcm' && o.qc_skip ? 'QC skipped' : n) : i === cur && o.stock_status === 'short' && cur === 2 ? 'Waiting stock' : n;
     return `<i class="${cls}">${label}</i>`; }).join('')}</span>${cx ? ' <span class="b cx">Cancelled</span>' : o.blocked ? ` <span class="b hd hr">${esc(o.block_reason || 'On hold')}</span>` : ''}`;
 }
-const CHF = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez Bhai' };
-const CHS = { PCS: 'WEB', RB: 'RB', Soyhouse: 'SOY', Daraz: 'DRZ', Client: 'RZ' };
-const CHN = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez' };
+const CHF = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez Bhai', Candle: 'Candle dept' };
+const CHS = { PCS: 'WEB', RB: 'RB', Soyhouse: 'SOY', Daraz: 'DRZ', Client: 'RZ', Candle: 'CDL' };
+const CHN = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez', Candle: 'Candle dept' };
 const RTI = { rider: '🛵 Own rider', local: '🚚 Local courier', rickshaw: '🛺 Rickshaw', postex: '📦 PostEx', leopards: '🐆 Leopards', pickup: '🙋 Pickup', daraz: '🛒 Daraz' };
 const inTile = (o, k) => k === 'all' ? o.stage !== 'cancelled' : k === 'late' ? late(o) && !o.blocked : OSTAT(o) === k;
 function renderOrders() {
@@ -704,7 +754,7 @@ function render() {
     : [['parcels', 'My day'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
-  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? renderRiderAdmin() : sec === 'leopards' ? renderLeopardsAdmin()
+  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (twoBtn('rscr', rscr, ['report', 'Rider report'], ['screen', "Rider's screen"]) + (rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
     : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
@@ -843,7 +893,7 @@ const pickBtns = (id, kind) => `<div class="pickrow"><button type="button" class
 // photos pile up: each Take photo / From gallery adds to the list (many photos per step)
 const pend = {}, pendKey = {}; let pendBusy = 0;
 // which order + step the open sheet is for (so photos already taken survive the phone reloading the page)
-const sheetKey = id => { const b = pane.querySelector('.acts [data-saveqcm],.acts [data-saveslip],.acts [data-savedel],.acts [data-saveadel],.acts [data-savepack]'); if (!b) return null;
+const sheetKey = id => { const b = pane.querySelector('.acts [data-saveqcm],.acts [data-saveslip],.acts [data-savedel],.acts [data-saveadel],.acts [data-savepack],.acts [data-saverdel],.acts [data-saverfail],.acts [data-saverhand],.acts [data-savernote],.acts [data-savestart]'); if (!b) return null;
   const [k, v] = Object.entries(b.dataset).find(([k]) => k.startsWith('save')) || []; return k ? `pp:${k}:${v}:${id}` : null; };
 const pendSave = id => { try { if (pendKey[id]) localStorage.setItem(pendKey[id], JSON.stringify((pend[id] || []).filter(x => x.path).map(x => ({ path: x.path, type: x.type })))); } catch (_) {} };
 const pendClear = id => { try { if (pendKey[id]) localStorage.removeItem(pendKey[id]); } catch (_) {} };
@@ -864,7 +914,7 @@ const photoField = (label = 'Photo', id = 'ph', accept = 'image/*') => { pend[id
   return `<div class="field">${label}${accept.startsWith('image') ? ' <span class="meta">(add as many as you need)</span>' : ''}<input type="file" accept="${accept}" id="${id}" hidden${accept.startsWith('image') ? ' multiple' : ''}>${pickBtns(id, accept.startsWith('video') ? 'video' : 'photo')}</div><div class="pstrip" id="${id}s"></div>`; };
 function showPend(id) {
   const box = $(id + 's'); if (!box) return;
-  box.innerHTML = (pend[id] || []).map((f, i) => `<span class="pthumb${f.type.startsWith('image/') ? '' : ' vid'}${f.busy ? ' up' : ''}">${f.type.startsWith('image/') ? (f.url ? `<img src="${f.url}" alt="">` : '📷') : '▶ Video'}${f.busy ? '<em>Uploading…</em>' : `<button type="button" data-unpick="${id}:${i}">✕</button>`}</span>`).join('');
+  box.innerHTML = (pend[id] || []).map((f, i) => `<span class="pthumb${f.type.startsWith('image/') ? '' : ' vid'}${f.busy ? ' up' : ''}">${f.type.startsWith('image/') ? (f.url ? `<img src="${f.url}" alt="">` : '📷') : f.type.startsWith('audio/') ? (f.url ? `<audio controls src="${f.url}"></audio>` : '🎤 Voice') : '▶ Video'}${f.busy ? '<em>Uploading…</em>' : `<button type="button" data-unpick="${id}:${i}">✕</button>`}</span>`).join('');
   const n = (pend[id] || []).length, up = (pend[id] || []).filter(x => x.busy).length;
   if ($(id + 'n')) $(id + 'n').textContent = n ? `✓ ${n - up} saved${up ? ` · ${up} uploading…` : ''}${n - up ? ' — tap again to add more' : ''}` : '';
 }
@@ -895,6 +945,7 @@ async function detail(o) {
   const label = e => e.kind === 'msg' ? 'Message' : e.kind === 'note' ? esc(e.note) : e.kind === 'block' ? 'On hold / problem: ' + esc(e.note) : e.kind === 'unblock' ? 'Hold released' : e.kind === 'route' ? 'Route set' : ST[e.stage] || e.kind;
   open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3>
   ${o.stage !== 'cancelled' ? jStrip(o, ev) : ''}
+  ${RIDER_RT.includes(o.route) && ['dispatched', 'delivered'].includes(o.stage) ? `<div class="mks" style="margin:-4px 0 8px">${marks(o)}</div>` : ''}
   <div class="row"><span class="pill">${CH[o.channel] || o.channel}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}${track(o)}${isAdmin() ? `<span class="sp amt">${amt(o)}</span>` : ''}</div>
   <p class="meta" style="margin:8px 0 0">${isAdmin() ? (o.cod ? 'COD' : 'Online') + ' · ' : ''}${esc(o.city)}${o.phone ? ' · <a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a>' : ''}${o.address ? '<br>' + esc(o.address) : ''}<br><span style="white-space:pre-line">${esc(o.items)}</span>
   ${o.route ? `<br>Route: ${RT[o.route]}${o.courier_service ? ' · ' + esc(o.courier_service) : ''}${o.courier_discount ? ' · discounted' : ''}${isAdmin() && o.tracking ? ' · Tracking: ' + esc(o.tracking) : ''}${isAdmin() && o.ship_charge ? ' · charges ' + rs(o.ship_charge) : ''}` : ''}
@@ -906,7 +957,7 @@ async function detail(o) {
   ${o.blocked ? `<p class="warn">Problem: ${esc(o.block_reason)}${o.block_note ? ' (' + esc(o.block_note) + ')' : ''}</p>` : ''}
   ${o.slip_path ? `<p class="meta">Booking slip:</p>${img(o.slip_path)}` : ''}
   ${isAdmin() && o.route === 'leopards' ? waButtons(o) : ''}
-  <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${esc(e.actor_name || '')} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}</li>`).join('')}</ul>
+  <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${esc(e.actor_name || '')} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}${e.audio_path ? aud(e.audio_path) : ''}</li>`).join('')}</ul>
   <div class="acts">${a.join('')}</div><div class="foot"><button class="btn ghost wide" data-close>Close</button></div>`);
 }
 function routeSheet(o) {
@@ -1021,6 +1072,7 @@ document.addEventListener('click', async e => {
     else if (vw.dataset.vshare) await shareFile(vw.dataset.vshare);
     else await openViewer(vw.dataset.view);
     return; }
+  const cv = e.target.closest('a[data-cvia]'); if (cv) { const [id, via] = cv.dataset.cvia.split(':'); cvia[id] = via; return; }
   const t = e.target.closest('button, tr[data-rday], tr[data-rmch], [data-open]'); if (!t) { if (e.target === sheet) close(); return; }
   const d = t.dataset;
   if (d.sec) { if (d.sec !== sec) history.pushState({ m: 'sec', sec: d.sec }, ''); sec = d.sec; render(); }
@@ -1032,6 +1084,7 @@ document.addEventListener('click', async e => {
   else if (d.ofch) { of.ch = of.ch === d.ofch ? 'all' : d.ofch; opage = 0; render(); }
   else if (d.phz) { ph.z = d.phz; render(); }
   else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
+  else if (d.rscr) { rscr = d.rscr; render(); }
   else if (d.tlz) { tl.z = d.tlz; render(); }
   else if (d.unpick) { const [id, i] = d.unpick.split(':'); pend[id]?.splice(Number(i), 1); showPend(id); pendSave(id); }
   else if (d.tlday) { tl.day = d.tlday; tl.rows = null; render(); }
@@ -1130,6 +1183,57 @@ document.addEventListener('click', async e => {
   else if (d.savedel) { t.disabled = true; const o = find(d.savedel), pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, p = await upload('ph', o.id);
     await rpc('move_order', { p_order: o.id, p_stage: 'delivered', p_note: PAY[pm] + (a ? ' ' + rs(a) : ''), p_photo: p, p_collected: a, p_pay: pm }, 'Marked delivered'); }
   // rider day
+  // rider round (new flow)
+  else if (d.creply) { const [id, r] = d.creply.split('|'); t.disabled = true; const p = await getPos(); await rpc('rider_contact', { p_order: Number(id), p_via: cvia[id] || 'call', p_reply: r, ...gp(p) }, 'Reply saved'); }
+  else if (d.startgo !== undefined) {
+    const os = [...document.querySelectorAll('.pick[data-o]:checked')].map(c => Number(c.dataset.o)), tsk = [...document.querySelectorAll('.pick[data-t]:checked')].map(c => Number(c.dataset.t));
+    if (!os.length && !tsk.length) return toast('Tick at least one parcel or task');
+    const nc = os.map(find).filter(o => o && selfDel(o) && !o.contact_at).length;
+    const lastBack = [...rlog].reverse().find(l => ['arrived', 'end_route'].includes(l.kind)), wm = lastBack ? Math.round((Date.now() - ts(lastBack.created_at)) / 6e4) : 0;
+    rstart.os = os; rstart.tsk = tsk; rstart.wm = wm;
+    open(`<h3>Start round · ${os.length} parcels${tsk.length ? ', ' + tsk.length + ' tasks' : ''}</h3>${nc ? `<p class="warn">${nc} customer(s) not contacted yet</p>` : ''}
+      ${photoField('Photo: parcels on the bike')}
+      <div class="field"><span>Workshop wait: <b>${wm ? fmtM(wm) : '—'}</b></span></div>
+      <label class="field">At the workshop: what did you do / why so long? (optional)<input type="text" id="wwr" placeholder="e.g. waited for a parcel to be packed"></label>
+      ${voiceField('Or say it in a voice note (optional)')}
+      <div class="acts"><button class="btn sky" data-savestart>Start round</button>${back}</div>`); }
+  else if (d.savestart !== undefined) { t.disabled = true; const [ph, p] = await Promise.all([upload('ph', 'rounds'), getPos()]), vc = await uploadAll('vc', 'voice');
+    const why = [$('wwr').value.trim(), vc.length ? '🎤 voice note' : ''].filter(Boolean).join(' · ');
+    const ok = await rpc('start_route', { p_orders: rstart.os, p_tasks: rstart.tsk, ...gp(p), p_photo: ph, p_wait_reason: why || null, p_wait_min: rstart.wm }, 'Round started. Drive safe!');
+    if (ok !== false && vc.length) for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } }
+  else if (d.rdel) { const o = find(d.rdel); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: delivered</h3><p class="meta">${esc(areaOf(o))} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
+      <div class="field"><span>Customer checked the parcel?</span></div>${radios('ck', { yes: 'Yes, checked', no: 'No' }, 'yes')}
+      <div class="field"><span>Items</span></div>${radios('cn', { ok: 'All correct', complaint: 'Complaint' }, 'ok')}
+      <label class="field" id="cnf" hidden>What is the complaint?<input type="text" id="cnt"></label>
+      ${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}
+      ${photoField('Delivery photo')}${voiceField('Voice note: complaint or extra note (optional)')}
+      <div class="acts"><button class="btn sky" data-saverdel="${o.id}">Delivered</button>${back}</div>`);
+    pane.querySelectorAll('input[name=cn]').forEach(r => r.addEventListener('change', () => { $('cnf').hidden = val('cn') !== 'complaint'; })); }
+  else if (d.saverdel) { const id = Number(d.saverdel), cn = val('cn'), note = $('cnt')?.value.trim() || '';
+    if (cn === 'complaint' && !note && !pend.vc?.length) return toast('Write or record the complaint');
+    t.disabled = true; const pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, [ph, p] = await Promise.all([upload('ph', id), getPos()]), vc = await uploadAll('vc', 'voice');
+    await sb.rpc('rider_check', { p_order: id, p_check: val('ck') === 'yes', p_cond: cn, p_note: note });
+    if (vc.length) await sb.rpc('add_voice', { p_order: id, p_path: vc[0], p_note: cn === 'complaint' ? 'Complaint' : 'Delivery note' });
+    await rpc('rider_stop', { p_order: id, p_result: 'delivered', p_reason: null, p_collected: a, p_pay: pm, p_photo: ph, ...gp(p) }, 'Delivered'); }
+  else if (d.rfail) { const o = find(d.rfail); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: not ${o.route === 'rider' ? 'delivered' : 'handed'}</h3><div class="opts">${FAIL.map(r => `<label class="opt"><input type="radio" name="rs" value="${esc(r)}">${r}</label>`).join('')}</div>
+      <label class="field">Details (optional)<input type="text" id="bn"></label>${voiceField('Or say why in a voice note')}${photoField('Photo (optional)')}
+      <div class="acts"><button class="btn hotb" data-saverfail="${o.id}">Save</button>${back}</div>`); }
+  else if (d.saverfail) { const v = val('rs'); if (!v && !pend.vc?.length) return toast('Choose a reason or record a voice note'); const id = Number(d.saverfail);
+    t.disabled = true; const [ph, p] = await Promise.all([upload('ph', id), getPos()]), vc = await uploadAll('vc', 'voice');
+    if (vc.length) await sb.rpc('add_voice', { p_order: id, p_path: vc[0], p_note: 'Why not delivered' });
+    if (ph) await sb.rpc('add_photos', { p_order: id, p_paths: [ph], p_note: 'Not delivered · photo' });
+    await rpc('rider_stop', { p_order: id, p_result: 'failed', p_reason: [v || 'Not delivered', $('bn').value.trim(), vc.length ? '🎤 voice note' : ''].filter(Boolean).join(' · '), p_collected: null, p_pay: null, p_photo: null, ...gp(p) }, 'Saved. Rameez can see it.'); }
+  else if (d.rhand) { const o = find(d.rhand); open(`<h3>${shortNo(o)}: handed to ${o.route === 'rickshaw' ? 'rickshaw' : 'courier'}</h3><label class="field">To whom (courier name / rickshaw no)<input type="text" id="hn"></label>${photoField('Courier receipt / booking slip photo')}${voiceField()}<div class="acts"><button class="btn sky" data-saverhand="${o.id}">Handed over</button>${back}</div>`); }
+  else if (d.saverhand) { const id = Number(d.saverhand); t.disabled = true; const [ph, p] = await Promise.all([upload('ph', id), getPos()]), vc = await uploadAll('vc', 'voice');
+    if (vc.length) await sb.rpc('add_voice', { p_order: id, p_path: vc[0], p_note: 'Courier note' });
+    await rpc('rider_stop', { p_order: id, p_result: 'handed', p_reason: $('hn').value.trim(), p_collected: null, p_pay: null, p_photo: ph, ...gp(p) }, 'Saved'); }
+  else if (d.rnote) { const o = find(d.rnote); open(`<h3>${shortNo(o)} · note</h3><label class="field">Write (optional)<input type="text" id="rnt"></label>${voiceField('Voice note')}<div class="acts"><button class="btn sky" data-savernote="${o.id}">Save</button>${back}</div>`); }
+  else if (d.savernote) { const id = Number(d.savernote), txt = $('rnt').value.trim(); if (!txt && !pend.vc?.length) return toast('Write or record something');
+    t.disabled = true; const vc = await uploadAll('vc', 'voice');
+    const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
+    toast('Note saved'); close(); }
+  else if (d.rec) toggleRec(d.rec, t);
+  else if (d.riderout !== undefined) { if (!confirm('Finish your duty for today (Out)?')) return; t.disabled = true; const p = await getPos(); await rpc('rider_out', gp(p), 'Out saved. Good night!'); }
   else if (d.arrive !== undefined) { t.disabled = true; const p = await getPos(); await rpc('rider_arrived', gp(p), 'Arrival time saved'); }
   else if (d.startroute !== undefined) {
     const os = [...document.querySelectorAll('.pick[data-o]:checked')].map(c => Number(c.dataset.o)), tsk = [...document.querySelectorAll('.pick[data-t]:checked')].map(c => Number(c.dataset.t));

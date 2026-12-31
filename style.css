@@ -545,3 +545,20 @@ img.thumb,video.thumb{cursor:zoom-in}
 .ralert{background:#fef2f2;border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 14px;color:#7f1d1d}
 .ra-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid #fecaca;padding:8px 0 2px;margin-top:6px;color:#1f2937}
 .ra-why{color:#b91c1c;font-size:13px;margin-top:2px}.ra-a{display:flex;gap:6px;flex-wrap:wrap}
+/* rider round */
+.rarea{margin:14px 0 6px;font-size:15px}
+.rpick{border:1px solid #e2e8f0;border-radius:12px;background:#fff;padding:2px 8px 8px}.rpick.urg{border-color:#f59e0b}
+.rpick .opt{border:0;padding:8px 0}
+.rcon{display:grid;gap:6px;border-top:1px dashed #e2e8f0;padding-top:6px;margin-top:2px}
+.rcon-a{display:flex;gap:6px;flex-wrap:wrap}.rcon-a .btn{text-decoration:none;display:inline-grid;place-items:center}
+.rcon-r{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer}
+.chip.on{background:#1e3a8a;color:#fff;border-color:#1e3a8a}
+.rcard{border-left:4px solid #94a3b8}.rcard.z-khi{border-left-color:#2563eb}.rcard.z-cod{border-left-color:#ea580c}.rcard.z-onl{border-left-color:#7c3aed}
+.mks{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.mk{font-size:11px;padding:2px 7px;border-radius:6px;background:#f1f5f9;color:#94a3b8;font-weight:600}
+.mk.y{background:#dcfce7;color:#15803d}.mk.n{background:#fee2e2;color:#b91c1c}
+.vrec{display:flex;gap:10px;align-items:center;margin-top:4px}
+.aud{display:block;width:100%;max-width:320px;height:36px;margin-top:6px}
+.pthumb audio{width:220px;height:34px}
+[hidden]{display:none!important}
