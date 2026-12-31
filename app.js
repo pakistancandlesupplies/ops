@@ -42,7 +42,29 @@ const find = id => orders.find(o => o.id === Number(id));
 const findT = id => tasks.find(t => t.id === Number(id));
 const urgentFirst = (a, b) => (b.urgent - a.urgent) || ts(a.created_at) - ts(b.created_at);
 const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); else if (d.length === 10 && d.startsWith('3')) d = '92' + d; return d; };
-const trackMsg = o => `Assalam o Alaikum ${o.customer},\nAap ka parcel Leopards Courier se rawana ho gaya hai.\nTracking number: ${o.tracking}\nTrack: ${TRACK_URL}\n\nPakistan Candle Supplies`;
+const tkNo = o => o.route === 'leopards' ? String(o.tracking || '').replace(/^\s*KI/i, '') : String(o.tracking || '');
+const trackMsg = o => custMsg(o);
+// Latest-status message for the customer (copy → paste in their chat). No customer name, no KI.
+function custMsg(o) {
+  const C = '*PAKISTAN CANDLE SUPPLIES*', R = { leopards: 'Leopards Courier', postex: 'PostEx', local: 'courier' }, tk = tkNo(o);
+  let en, ur;
+  if (o.stage === 'cancelled') { en = 'Your order has been cancelled.'; ur = 'Aapka order cancel kar diya gaya hai.'; }
+  else if (o.stage === 'returned') { en = 'Your parcel has come back to us. Please reply here so we can arrange delivery again.'; ur = 'Aapka parcel hamein wapas mil gaya hai. Dobara delivery ke liye yahan reply kar dein.'; }
+  else if (o.stage === 'delivered') { en = o.route === 'pickup' ? 'Your order has been collected. Thank you for shopping with us!' : 'Your order has been delivered. Thank you for shopping with us!'; ur = o.route === 'pickup' ? 'Aapka order collect ho gaya hai. Hum se khareedari ka shukriya!' : 'Aapka order deliver ho gaya hai. Hum se khareedari ka shukriya!'; }
+  else if (o.blocked && /pay|payment|paise|raqam/i.test(o.block_reason || '')) { en = 'Your order is ready, but we have not received the payment yet. Please send the payment and share the screenshot here.'; ur = 'Aapka order tayyar hai, lekin payment abhi tak nahi mili. Meharbani kar ke payment bhej kar screenshot yahan share kar dein.'; }
+  else if (o.blocked) { en = 'Your order is on hold for a moment. Our team will update you shortly.'; ur = 'Aapka order thori der ke liye ruka hua hai. Hamari team jald aapko update degi.'; }
+  else if (o.stage === 'dispatched') {
+    if (RIDER_RT.includes(o.route)) { en = 'Your order is out for delivery and will reach you today.'; ur = 'Aapka order delivery ke liye nikal chuka hai aur aaj aap tak pohanch jayega.'; }
+    else if (o.route === 'daraz' || o.channel === 'Daraz') { en = 'Your order has been handed over to Daraz for delivery.'; ur = 'Aapka order delivery ke liye Daraz ke hawale kar diya gaya hai.'; }
+    else { en = `Your order has been dispatched via ${R[o.route] || 'courier'}.${tk ? `\nTracking number: ${tk}` : ''}${o.route === 'leopards' && tk ? `\nTrack: ${TRACK_URL}` : ''}`; ur = `Aapka order ${R[o.route] || 'courier'} se rawana ho gaya hai.${tk ? `\nTracking number: ${tk}` : ''}`; }
+  }
+  else if (o.stage === 'ready' && o.route === 'pickup') { en = 'Your order is packed and ready for collection.'; ur = 'Aapka order pack ho kar collection ke liye tayyar hai.'; }
+  else if (['packed', 'ready'].includes(o.stage)) { en = 'Your order is packed and will be dispatched soon.'; ur = 'Aapka order pack ho gaya hai aur jald rawana kar diya jayega.'; }
+  else if (o.stock_status === 'short') { en = 'Your order is being prepared. One item is being arranged; we will update you as soon as it is dispatched.'; ur = 'Aapka order tayyar ho raha hai. Ek item ka intezam ho raha hai; rawana hote hi hum aapko update denge.'; }
+  else { en = 'We have received your order and it is being prepared.'; ur = 'Aapka order hamein mil gaya hai aur tayyar ho raha hai.'; }
+  const pay = o.cod && Number(o.amount) > 0 && !['delivered', 'cancelled', 'returned'].includes(o.stage) ? `\n\n*Payment*\nCash on delivery: Rs ${Math.round(o.amount).toLocaleString('en-US')}` : '';
+  return `Assalam o Alaikum.\n\n${C} · Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}${pay}`;
+}
 
 let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
 let rhide = (() => { try { return localStorage.getItem('rhide') === '1'; } catch { return false; } })();
@@ -499,7 +521,7 @@ function renderPacking(admin = false) {
   <div class="zbtns">${ZN.map(([k, n]) => `<button class="zb zb-${k}${wzone === k ? ' on' : ''}" data-wzone="${k}">${n} <b>${allOpen.filter(o => inZone(o, k)).length}</b></button>`).join('')}</div>
   <div class="olegend zl" style="margin:6px 0"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside · COD <i class="z-onl"></i>Outside · Online</div>
   <div class="otw wdesk"><table class="otbl wtbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th>Medium</th><th>Items</th><th>Status</th><th>Do this</th></tr></thead>
-  <tbody>${list.map(o => `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''}</td><td class="mute">${when(o)}</td>
+  <tbody>${list.map(o => `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
     <td class="cu">${esc(o.customer)}<span class="mute"> · ${esc(o.city || '')}</span>${note(o)}</td>
     <td>${o.route ? `<span class="b m">${RTI[o.route] || RT[o.route]}</span>` : '<span class="mute">—</span>'}</td><td class="n">${nIt(o) || ''}</td><td class="grow"><div class="stw">${stepper(o)}</div></td>
     <td class="wact">${act(o)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Nothing here right now</td></tr>'}</tbody></table></div>
@@ -839,7 +861,7 @@ function renderOrders() {
     <div class="otools"><input type="search" id="oq" placeholder="Search order #, name, phone, city, tracking…" value="${esc(of.q)}" aria-label="Search orders">
       ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
     <div class="otw odesk"><table class="otbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th class="n">Amount</th><th>Payment mode</th><th class="grow">Status</th><th>Tracking</th><th>Medium</th><th class="n">Items</th></tr></thead>
-    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''}</td><td class="mute">${when(o)}</td>
+    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
       <td class="cu" title="${esc(o.customer)} · ${esc(o.city || '')}">${esc(o.customer)} · <span class="${/karachi|\bkhi\b|کراچی/i.test(o.city || '') ? 'khi' : 'ncity'}">${esc(o.city || '')}</span></td>
       <td class="n">${Number(o.amount) > 0 ? rs(o.amount) : '<span class="mute">—</span>'}</td>
       <td>${o.cod ? '<span class="b cod">COD</span>' : '<span class="b">Online</span>'}</td>
@@ -851,7 +873,7 @@ function renderOrders() {
       <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.amount) : '—'}</b></div>
       <div class="omc-2">${esc(o.customer)} · ${esc(o.city || '')}</div>
       <div class="omc-3">${o.route ? RTI[o.route] : 'Medium not set'} · ${o.cod ? 'COD' : 'Online'} · ${nItems(o) || 0} items</div>
-      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}</div></div>`; }).join('') || '<div class="empty">No orders</div>'}</div>
+      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}<span class="sp"></span><button class="msgb" data-cmsg="${o.id}" aria-label="Copy customer update">💬 Update</button></div></div>`; }).join('') || '<div class="empty">No orders</div>'}</div>
     <div class="ofoot"><span>${list.length ? `${opage * oper + 1}–${Math.min(list.length, (opage + 1) * oper)} of ${list.length}` : '0'}</span>
       <label class="meta">Per page <select id="oper">${[25, 50, 100].map(n => `<option${n === oper ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <span class="sp"></span><button class="btn ghost" data-opg="prev"${opage ? '' : ' disabled'}>‹</button><span class="meta">Page ${opage + 1} / ${pages}</span><button class="btn ghost" data-opg="next"${opage < pages - 1 ? '' : ' disabled'}>›</button></div>
@@ -1076,7 +1098,7 @@ async function detail(o) {
   ${o.stock_status === 'short' ? `<p class="warn">Waiting for item${o.wait_from ? ' from ' + esc(o.wait_from) : ''}: ${esc(o.wait_note)}</p>` : ''}
   ${o.blocked ? `<p class="warn">Problem: ${esc(o.block_reason)}${o.block_note ? ' (' + esc(o.block_note) + ')' : ''}</p>` : ''}
   ${o.slip_path ? `<p class="meta">Booking slip:</p>${img(o.slip_path)}` : ''}
-  ${isAdmin() && o.route === 'leopards' ? waButtons(o) : ''}
+  ${isAdmin() ? `<div class="cmsg"><div class="row"><b>💬 Customer update</b><span class="sp"></span><button class="btn sky sm" data-cmsg="${o.id}">Copy</button>${o.phone && o.channel !== 'Daraz' ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(custMsg(o))}">WhatsApp</a>` : ''}</div><pre>${esc(custMsg(o))}</pre></div>` : ''}
   <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${who(e.actor_name)} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}${e.audio_path ? aud(e.audio_path) : ''}</li>`).join('')}</ul>
   <div class="acts">${a.join('')}</div><div class="foot"><button class="btn ghost wide" data-close>Close</button></div>`);
 }
@@ -1432,6 +1454,7 @@ document.addEventListener('click', async e => {
   else if (d.less10 !== undefined) { const v = Number($('bch').value); if (v) $('bch').value = Math.round(v * 0.9); }
   else if (d.savebook) { const tk = $('btk').value.trim(); t.disabled = true;
     const sp = await upload('slip', 'slips'); await rpc('courier_book', { p_order: Number(d.savebook), p_tracking: tk, p_charge: Number($('bch').value) || 0, p_slip: sp }, 'Booking saved'); }
+  else if (d.cmsg) { const o = find(d.cmsg); try { await navigator.clipboard.writeText(custMsg(o)); toast('Update copied — paste it in the customer\'s chat'); } catch { toast('Could not copy — open the order to copy by hand'); } }
   else if (d.copytrack) { const o = find(d.copytrack); try { await navigator.clipboard.writeText(trackMsg(o)); toast('Message copied'); } catch { toast('Could not copy'); } }
   else if (d.addpay !== undefined) open(`<h3>Payment to Altaf bhai</h3><label class="field">Amount (Rs)<input type="number" id="ya" inputmode="numeric"></label><label class="field">Note (optional)<input type="text" id="yn"></label><div class="acts"><button class="btn sky" data-savepay>Save</button>${back}</div>`);
   else if (d.savepay !== undefined) await rpc('add_courier_payment', { p_amount: Number($('ya').value) || 0, p_note: $('yn').value.trim() }, 'Payment saved');
