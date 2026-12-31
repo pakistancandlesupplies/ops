@@ -593,10 +593,15 @@ img.thumb,video.thumb{cursor:zoom-in}
 .who{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;white-space:nowrap}
 .w-saeed{background:#dbeafe;color:#1e40af}.w-sohaib{background:#fef3c7;color:#92400e}.w-rameez{background:#ede9fe;color:#5b21b6}
 .w-raheel{background:#fee2e2;color:#991b1b}.w-shop{background:#dcfce7;color:#166534}.w-oth{background:#f1f5f9;color:#475569}
-/* timeline: whole strip in the colour of who did it */
-.tltbl tr.pw-saeed td,.tlc.pw-saeed{background:#dbeafe}.tlc.pw-saeed{border-left:4px solid #2563eb}.tltbl tr.pw-saeed td:first-child{box-shadow:inset 4px 0 #2563eb}
-.tltbl tr.pw-sohaib td,.tlc.pw-sohaib{background:#fef3c7}.tlc.pw-sohaib{border-left:4px solid #d97706}.tltbl tr.pw-sohaib td:first-child{box-shadow:inset 4px 0 #d97706}
-.tltbl tr.pw-rameez td,.tlc.pw-rameez{background:#ede9fe}.tlc.pw-rameez{border-left:4px solid #7c3aed}.tltbl tr.pw-rameez td:first-child{box-shadow:inset 4px 0 #7c3aed}
-.tltbl tr.pw-raheel td,.tlc.pw-raheel{background:#fee2e2}.tlc.pw-raheel{border-left:4px solid #dc2626}.tltbl tr.pw-raheel td:first-child{box-shadow:inset 4px 0 #dc2626}
-.tltbl tr.pw-shop td,.tlc.pw-shop{background:#dcfce7}.tlc.pw-shop{border-left:4px solid #16a34a}.tltbl tr.pw-shop td:first-child{box-shadow:inset 4px 0 #16a34a}
-.tltbl tr.pw-oth td,.tlc.pw-oth{background:#f8fafc}
+
+
+/* timeline: first 75% = medium colour, last 25% = who did it */
+.tltbl tr,.tlc{--zb:#f8fafc;--pb:#f1f5f9}
+.tltbl tr.z-khi,.tlc.z-khi{--zb:#dbeafe}.tltbl tr.z-cod,.tlc.z-cod{--zb:#ffe8cc}.tltbl tr.z-onl,.tlc.z-onl{--zb:#ece4ff}
+.tltbl tr.pw-saeed,.tlc.pw-saeed{--pb:#99f6e4}.tltbl tr.pw-sohaib,.tlc.pw-sohaib{--pb:#fde68a}.tltbl tr.pw-rameez,.tlc.pw-rameez{--pb:#fbcfe8}.tltbl tr.pw-raheel,.tlc.pw-raheel{--pb:#fca5a5}.tltbl tr.pw-shop,.tlc.pw-shop{--pb:#bbf7d0}.tltbl tr.pw-oth,.tlc.pw-oth{--pb:#e2e8f0}
+.tltbl tr.hhr,.tltbl thead tr{background:none}
+.tlc{background:linear-gradient(90deg,var(--zb) 75%,var(--pb) 75%)!important}
+.tltbl tr{background:linear-gradient(90deg,var(--zb) 75%,var(--pb) 75%)}
+.tltbl tr td{background:transparent!important}
+.w-saeed{background:#ccfbf1;color:#115e59}.w-sohaib{background:#fef3c7;color:#92400e}.w-rameez{background:#fce7f3;color:#9d174d}
+.w-raheel{background:#fee2e2;color:#991b1b}.w-shop{background:#dcfce7;color:#166534}
