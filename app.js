@@ -62,7 +62,7 @@ function custMsg(o) {
   else if (['packed', 'ready'].includes(o.stage)) { en = 'Your order is packed and will be dispatched soon.'; ur = 'Aapka order pack ho gaya hai aur jald rawana kar diya jayega.'; }
   else if (o.stock_status === 'short') { en = 'Your order is being prepared. One item is being arranged; we will update you as soon as it is dispatched.'; ur = 'Aapka order tayyar ho raha hai. Ek item ka intezam ho raha hai; rawana hote hi hum aapko update denge.'; }
   else { en = 'We have received your order and it is being prepared.'; ur = 'Aapka order hamein mil gaya hai aur tayyar ho raha hai.'; }
-  return `Assalam o Alaikum.\n\n${C} · Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}`;
+  return `${C} · Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}`;
 }
 
 let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
