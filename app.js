@@ -152,6 +152,7 @@ async function load() {
   const q = {
     pp: sb.from('people').select('*').eq('active', true).order('sort'),
     aa: sb.from('attendance').select('*').gte('day', amon + '-01'),
+    ap: sb.from('att_punches').select('*').eq('day', todayPK()).order('at'),
     pc: sb.from('petty_cash').select('*').order('created_at', { ascending: false }).limit(1000),
     hr: sb.from('hold_reasons').select('*').eq('active', true).order('sort').order('label'),
     tk: sb.from('rider_tasks').select('*').or(`status.in.(open,onroute),done_at.gte.${recent}`).order('created_at', { ascending: false }).limit(300)
@@ -165,7 +166,7 @@ async function load() {
   if (isAdmin()) { q.py = sb.from('courier_payments').select('*').order('created_at', { ascending: false }); q.rd = sb.rpc('rider_days', { p_days: 14 }); q.al = sb.from('order_alerts').select('*').eq('status', 'pending').order('created_at'); }
   const keys = Object.keys(q), res = await Promise.all(Object.values(q));
   const r = Object.fromEntries(keys.map((k, i) => [k, res[i].data]));
-  people = r.pp || []; att = r.aa || []; petty = r.pc || []; tasks = r.tk || [];
+  people = r.pp || []; att = r.aa || []; punches = r.ap || []; petty = r.pc || []; tasks = r.tk || [];
   rlog = r.rl || []; cash = r.rc || []; cd = r.cd || {}; files = r.pf || []; pays = r.py || []; rdays = r.rd || []; holdR = r.hr || [];
   const prevA = alerts.length; alerts = r.al || [];
   if (alerts.length > prevA && prevA >= 0 && load.done) toast(`⚠ Return customer order held: ${alerts[alerts.length - 1].code}`);
@@ -870,7 +871,7 @@ function myClock() {
 // Workshop phone attendance: choose name → read today's code aloud in a voice message
 const ATK = 'pcsAttTok';
 const attTok = () => { try { return localStorage.getItem(ATK) || ''; } catch (_) { return ''; } };
-let attDevOk = null, kClaimTried = false;
+let attDevOk = null, kClaimTried = false, punches = [];
 const kioskPeople = () => people.filter(p => !/sohaib/i.test(p.name) && p.active !== false);
 function renderKiosk() {
   if (!attTok()) {
@@ -881,8 +882,9 @@ function renderKiosk() {
   if (!attDevOk) return `<section><h2>Attendance</h2><div class="empty">This phone is no longer the workshop phone. Ask Rameez.</div></section>`;
   const day = todayPK();
   return `<section><h2>Attendance</h2><p class="sub">Tap your name. Read the code on the screen in a voice message.</p><div class="list">${kioskPeople().map(p => { const a = att.find(x => x.person_id === p.id && x.day === day);
-    const btn = !a?.check_in ? `<button class="btn sky" data-kio="in" data-pid="${p.id}">In</button>` : !a?.check_out ? `<button class="btn hotb" data-kio="out" data-pid="${p.id}">Out</button>` : '<span class="pill ok">Done for today</span>';
-    return `<div class="card krow"><div class="row"><b class="id" style="font-size:20px">${esc(p.name)}</b><span class="meta">In ${hm(a?.check_in)} · Out ${hm(a?.check_out)}</span><span class="sp"></span>${btn}</div></div>`; }).join('')}</div></section>`;
+    const pp = punches.filter(x => x.person_id === p.id);
+    return `<div class="card krow"><div class="row"><b class="id" style="font-size:20px">${esc(p.name)}</b><span class="sp"></span><button class="btn sky" data-kio="in" data-pid="${p.id}">In</button><button class="btn hotb" data-kio="out" data-pid="${p.id}">Out</button></div>
+      <p class="meta" style="margin:6px 0 0">${pp.length ? pp.map(x => `${x.kind === 'in' ? '🟢 In' : '🔴 Out'} ${hm(x.at)}`).join(' · ') : a?.check_in ? 'In ' + hm(a.check_in) + (a.check_out ? ' · Out ' + hm(a.check_out) : '') : 'Nothing today yet'}</p></div>`; }).join('')}</div></section>`;
 }
 function kioskSheet(pid, kind, self = false) {
   const p = people.find(x => x.id === pid) || { name: me.display_name }, code = String(Math.floor(1000000 + Math.random() * 9000000));
@@ -904,7 +906,7 @@ function renderAttendance() {
   const row = pid => att.find(a => a.person_id === pid && a.day === day);
   const list = people.map(p => { const a = row(p.id);
     const btn = !a?.check_in ? `<button class="btn sky" data-att="in" data-pid="${p.id}">Check in</button>` : !a?.check_out ? `<button class="btn" data-att="out" data-pid="${p.id}">Check out</button>` : `<span class="pill ok">Done for today</span>`;
-    return `<div class="card"><div class="row"><b class="id">${esc(p.name)}</b><span class="meta">In ${hm(a?.check_in)} · Out ${hm(a?.check_out)}</span><span class="sp"></span>${btn}${isAdmin() ? `<button class="linkb" data-attfix="${p.id}">Fix time</button>` : ''}</div></div>`; }).join('');
+    return `<div class="card"><div class="row"><b class="id">${esc(p.name)}</b><span class="meta">In ${hm(a?.check_in)} · Out ${hm(a?.check_out)}</span><span class="sp"></span>${btn}${isAdmin() ? `<button class="linkb" data-attfix="${p.id}">Fix time</button>` : ''}</div>${(() => { const pp = punches.filter(x => x.person_id === p.id); return pp.length ? `<div class="kpun">${pp.map(x => `<span>${x.kind === 'in' ? '🟢 In' : '🔴 Out'} ${hm(x.at)}${x.code ? ` <span class="meta">code ${x.code}</span>` : ''}${x.audio ? aud(x.audio) : ''}</span>`).join('')}</div>` : ''; })()}</div>`; }).join('');
   let month = '';
   if (isAdmin()) {
     const days = [...new Set(att.map(a => a.day))].sort().reverse();
