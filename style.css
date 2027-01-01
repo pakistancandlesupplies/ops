@@ -641,3 +641,9 @@ img.thumb,video.thumb{cursor:zoom-in}
 .kcode{font:700 44px/1.1 Outfit,sans-serif;letter-spacing:4px;text-align:center;background:#fef3c7;border:2px solid #f59e0b;border-radius:14px;padding:14px 8px;margin:6px 0 14px;color:#78350f}
 .avc{display:flex;flex-direction:column;gap:2px;margin-top:4px}.avc audio{height:30px;max-width:170px}
 .devc{background:#f0f9ff;border-color:#bae6fd}
+
+/* "Handed over to …": show the full words, never cut */
+.otbl .stw .ostep i.ho:not(.endc){flex:0 0 auto;min-width:max-content;padding:4px 6px}
+.ostep i.endc.wide b.dd{flex:0 0 auto;padding:4px 6px;white-space:nowrap}
+.otbl .stw .ostep i.endc.wide{flex:0 0 auto;min-width:max-content}
+.ostep i.endc.wide b:not(.dd){padding:4px 6px}

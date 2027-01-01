@@ -4,11 +4,16 @@ const CFG = window.PCS_CONFIG;
 const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
 
 const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', packing: 'Workshop', rider: 'Rider', courier: 'Leopards' };
-const ST = { new: 'New order', printed: 'Printed', packed: 'Packed', ready: 'Label on', dispatched: 'In transit', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled' };
+const ST = { new: 'New order', printed: 'Printed', packed: 'Packed', ready: 'Label on', dispatched: 'Handed over', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled' };
 const FLOW = ['new', 'printed', 'packed', 'ready', 'dispatched', 'delivered'];
 const CH = { PCS: 'PCS', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez client', Candle: 'Candle dept (Asif)' };
 const RT = { rider: 'Own rider', local: 'Local courier', rickshaw: 'Rickshaw', postex: 'PostEx', leopards: 'Leopards', pickup: 'Customer pickup', daraz: 'Daraz' };
 const RIDER_RT = ['rider', 'local', 'rickshaw'];
+// Who has the parcel now, in words. A Daraz parcel goes workshop → rider → Daraz, so its last stage means "given to Daraz", not "customer got it".
+const HAND = { rider: 'rider', local: 'local courier', rickshaw: 'rickshaw', postex: 'PostEx', leopards: 'Leopards', daraz: 'Daraz', pickup: 'customer' };
+const handTo = o => 'Handed over to ' + (HAND[o.route] || 'courier');
+const doneName = o => o.channel === 'Daraz' ? 'Handed over to Daraz' : o.route === 'pickup' ? 'Collected by customer' : 'Delivered';
+const stName = o => o.stage === 'dispatched' ? handTo(o) : o.stage === 'delivered' ? doneName(o) : ST[o.stage];
 const SERVICES = ['Economy', 'Overnight', 'Overland', 'Flex Economy', 'Leopard Box'];
 const PLACES = ['Workshop (Saeed)', 'Asif (candle unit)', 'Godown', 'Raheel Bhai ghar (Amynabad)', 'Bank', 'Customer'];
 const WAIT_FROM = ['Godown', 'Asif (candle unit)', 'Purchase', 'Other'];
@@ -275,7 +280,7 @@ async function scanSlip(file, status) {
 // ---------- Cards ----------
 function track(o) {
   const i = FLOW.indexOf(o.stage), bad = o.stage === 'returned' || o.stage === 'cancelled';
-  return `<div class="trk${bad ? ' bad' : ''}">${FLOW.map((s, k) => `<i class="${bad || k <= i ? 'on' : ''}"></i>`).join('')}<span>${ST[o.stage]}</span></div>`;
+  return `<div class="trk${bad ? ' bad' : ''}">${FLOW.map((s, k) => `<i class="${bad || k <= i ? 'on' : ''}"></i>`).join('')}<span>${stName(o)}</span></div>`;
 }
 function card(o, extra = '') {
   return `<div class="card st-${o.stage}${hot(o) ? ' hot' : ''}">
@@ -501,7 +506,7 @@ function renderPacking(admin = false) {
   const stepOf = o => o.blocked ? 'hold' : ONEXT(o) === 2 && o.stock_status === 'short' ? 'wait' : ({ 1: 'print', 2: 'stock', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship' })[ONEXT(o)];
   const gone = orders.filter(o => ['dispatched', 'delivered'].includes(o.stage) && today(o.stage_at));
   const lf = files.filter(x => !x.done);
-  const TL = [['all', 'All work'], ['print', 'Print'], ['stock', 'Stock check'], ['wait', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo / video'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['hold', 'On hold'], ['route', 'In route'], ['done', 'Delivered']];
+  const TL = [['all', 'All work'], ['print', 'Print'], ['stock', 'Stock check'], ['wait', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo / video'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['hold', 'On hold'], ['route', 'Handed over'], ['done', 'Delivered']];
   if (!TL.some(t => t[0] === wtab)) wtab = 'all';
   // orders that have left the workshop: all in route, and delivered in the last 7 days
   const wk = Date.now() - 7 * 864e5;
@@ -514,7 +519,7 @@ function renderPacking(admin = false) {
   const B = (label, attr, cls = 'sky') => `<button class="btn ${cls} sm" ${attr}>${label}</button>`;
   const canUndoOut = o => admin || isAdmin() || o.stage === 'dispatched' || (o.stage === 'delivered' && o.route === 'pickup');
   const act = o => { const k = stepOf(o);
-    if (['dispatched', 'delivered'].includes(o.stage)) return `<span class="meta">${o.stage === 'delivered' ? '✓✓ Delivered' : '✓ In route'} · ${when({ created_at: o.stage_at })}</span>` + (canUndoOut(o) && !o.blocked ? B('↶ Undo', `data-undo="${o.id}"`, 'ghost') : '');
+    if (['dispatched', 'delivered'].includes(o.stage)) return `<span class="meta">${o.stage === 'delivered' ? '✓✓' : '✓'} ${stName(o)} · ${when({ created_at: o.stage_at })}</span>` + (canUndoOut(o) && !o.blocked ? B('↶ Undo', `data-undo="${o.id}"`, 'ghost') : '');
     return k === 'print' ? B('Printed', `data-do="printed" data-note="Order slip printed" data-id="${o.id}"`)
       : k === 'stock' ? B('All there', `data-stockok="${o.id}"`) + B('Short', `data-short="${o.id}"`, 'hotb')
       : k === 'wait' ? B('Item arrived', `data-arrived="${o.id}"`)
@@ -830,7 +835,7 @@ const KHIc = o => /karachi|\bkhi\b|کراچی/i.test(o.city || '');
 const inZn = (o, z) => z === 'all' || (z === 'khi' ? (KHIc(o) || o.channel === 'Daraz') : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
 const isKhi = o => RIDER_RT.includes(o.route) || o.route === 'pickup' || (!o.route && /karachi|khi/i.test(o.city || ''));
 const STEPS = [['work', 'Workshop', o => ['new', 'printed', 'packed'].includes(o.stage)], ['ready', 'Ready', o => o.stage === 'ready'],
-  ['way', 'In route', o => o.stage === 'dispatched'], ['done', 'Delivered', o => o.stage === 'delivered' && Date.now() - ts(o.delivered_at || o.stage_at) < 7 * 864e5]];
+  ['way', 'Handed over', o => o.stage === 'dispatched'], ['done', 'Delivered', o => o.stage === 'delivered' && Date.now() - ts(o.delivered_at || o.stage_at) < 7 * 864e5]];
 function stepOrders(list, emptyMsg) {
   const cnt = STEPS.map(([k, , fn]) => list.filter(fn).length);
   const cur = STEPS.find(x => x[0] === hstep) || STEPS[0];
@@ -843,7 +848,7 @@ function renderKarachi() {
   const rb = orders.filter(o => o.channel === 'RB' && isKhi(o) && o.stage !== 'cancelled');
   const t = rdays[0] || {};
   return `<div class="big"><button class="kpi" data-ksub="cash"><b>${rs(t.closing ?? cd.closing)}</b><span>Cash with rider</span></button>
-    <div class="kpi"><b>${rb.filter(o => o.stage === 'dispatched').length}</b><span>On the way</span></div>
+    <div class="kpi"><b>${rb.filter(o => o.stage === 'dispatched').length}</b><span>Handed over to rider</span></div>
     <div class="kpi"><b>${rb.filter(o => o.stage === 'delivered' && today(o.delivered_at || o.stage_at)).length}</b><span>Delivered today</span></div></div>
   ${twoBtn('ksub', ksub, ['orders', 'Orders'], ['cash', 'Cash · Expenses'])}
   ${ksub === 'cash' ? renderRiderAdmin(true) : stepOrders(rb, 'No orders here right now')}`;
@@ -853,7 +858,7 @@ function renderLeoHome() {
   const booked = orders.filter(o => o.route === 'leopards' && o.booked_at);
   const total = booked.reduce((t, o) => t + Number(o.ship_charge || 0), 0), paid = pays.reduce((t, p) => t + Number(p.amount), 0);
   return `<div class="big"><div class="kpi"><b>${lo.filter(o => o.stage === 'ready').length}</b><span>To go by Leopards</span></div>
-    <div class="kpi"><b>${lo.filter(o => o.stage === 'dispatched').length}</b><span>On the way</span></div>
+    <div class="kpi"><b>${lo.filter(o => o.stage === 'dispatched').length}</b><span>Handed over to Leopards</span></div>
     <button class="kpi${total - paid > 0 ? ' act' : ''}" data-lsub="hisaab"><b>${rs(total - paid)}</b><span>Due to Altaf bhai</span></button></div>
   ${twoBtn('lsub', lsub, ['orders', 'Orders'], ['hisaab', 'Account'])}
   ${lsub === 'hisaab' ? renderLeopardsAdmin() : stepOrders(lo, 'No orders here right now')}`;
@@ -881,11 +886,11 @@ function renderMore() {
 const OSTAT = o => o.stage === 'cancelled' ? 'cancelled' : o.stage === 'returned' ? 'returned' : o.stage === 'delivered' ? 'delivered'
   : o.blocked ? 'hold' : (ONEXT(o) === 2 && o.stock_status === 'short') ? 'stock' : ({ 1: 'new', 2: 'print', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship', 8: 'way' })[ONEXT(o)] || 'new';
 const OTILES = [['all', 'Total orders'], ['new', 'To print'], ['print', 'Stock check'], ['stock', 'Waiting for stock'], ['qci', 'QC items'], ['qcm', 'QC photo'], ['pack', 'To pack'],
-  ['label', 'To label'], ['ship', 'To ship'], ['way', 'In route'], ['delivered', 'Delivered'], ['hold', 'On hold'], ['returned', 'Returned'], ['late', 'Late'], ['cancelled', 'Cancelled']];
+  ['label', 'To label'], ['ship', 'To ship'], ['way', 'Handed over'], ['delivered', 'Delivered'], ['hold', 'On hold'], ['returned', 'Returned'], ['late', 'Late'], ['cancelled', 'Cancelled']];
 const OBADGE = { new: ['w', 'To print'], print: ['w', 'Stock check'], stock: ['w', 'Waiting for stock'], qci: ['rd', 'QC items'], qcm: ['rd', 'QC photo'], pack: ['rd', 'To pack'],
-  label: ['rd', 'To label'], ship: ['rd', 'To ship'], way: ['wy', 'In route'], delivered: ['dv', 'Delivered'], hold: ['hd', 'On hold'], returned: ['rt', 'Returned'], cancelled: ['cx', 'Cancelled'] };
+  label: ['rd', 'To label'], ship: ['rd', 'To ship'], way: ['wy', 'Handed over'], delivered: ['dv', 'Delivered'], hold: ['hd', 'On hold'], returned: ['rt', 'Returned'], cancelled: ['cx', 'Cancelled'] };
 // Status steps: ✓ = done, dark = the next thing to do, light = later
-const OSTEPS = [['new', 'New'], ['print', 'Print'], ['stock', 'Stock'], ['qci', 'QC items'], ['qcm', 'QC photo'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['route', 'In route'], ['end', '']];
+const OSTEPS = [['new', 'New'], ['print', 'Print'], ['stock', 'Stock'], ['qci', 'QC items'], ['qcm', 'QC photo'], ['pack', 'Pack'], ['label', 'Label'], ['ship', 'Ship'], ['route', 'Hand over'], ['end', '']];
 const ONEXT = o => o.stage === 'delivered' || o.stage === 'returned' ? 10 : o.stage === 'dispatched' ? 8 : o.stage === 'ready' ? 7 : o.stage === 'packed' ? 6
   : o.stage === 'new' ? 1 : o.stock_status !== 'ok' ? 2 : !o.qc_items_at ? 3 : !o.qc_at ? 4 : 5;
 function stepper(o) {
@@ -894,10 +899,10 @@ function stepper(o) {
   const tip = o.blocked ? 'On hold: ' + (o.block_reason || '') + (o.block_note ? ' · ' + o.block_note : '') : o.stage === 'returned' ? 'Returned' : o.stock_status === 'short' && cur === 2 ? 'Waiting for stock' : late(o) ? 'Late' : '';
   return `<span class="ostep${cx ? ' cx' : ''}" title="${esc(tip)}">${OSTEPS.map(([k, n], i) => {
     if (k === 'end') { const dv = o.stage === 'delivered', rt = o.stage === 'returned';
-      return `<i class="endc"><b class="${dv ? 'd dd' : ''}">Delivered</b><b class="${rt ? 'c bad' : ''}">Returned</b></i>`; }
+      return `<i class="endc${dv && doneName(o) !== 'Delivered' ? ' wide' : ''}"><b class="${dv ? 'd dd' : ''}">${dv ? doneName(o) : o.channel === 'Daraz' ? 'To Daraz' : 'Delivered'}</b><b class="${rt ? 'c bad' : ''}">Returned</b></i>`; }
     const cls = cx ? '' : i < cur ? (done ? 'd dd' : 'd') : i === cur ? 'c' + tone : '';
-    const label = i < cur && !cx ? (k === 'qcm' && o.qc_skip ? 'QC skipped' : n) : i === cur && o.stock_status === 'short' && cur === 2 ? 'Waiting stock' : n;
-    return `<i class="${cls}">${label}</i>`; }).join('')}</span>${cx ? ' <span class="b cx">Cancelled</span>' : o.blocked ? ` <span class="b hd hr">${esc(o.block_reason || 'On hold')}</span>` : ''}`;
+    const label = i < cur && !cx ? (k === 'qcm' && o.qc_skip ? 'QC skipped' : n) : i === cur && o.stock_status === 'short' && cur === 2 ? 'Waiting stock' : k === 'route' && !cx && cur >= 8 ? handTo(o) : n;
+    return `<i class="${cls}${k === 'route' && !cx && cur >= 8 ? ' ho' : ''}">${label}</i>`; }).join('')}</span>${cx ? ' <span class="b cx">Cancelled</span>' : o.blocked ? ` <span class="b hd hr">${esc(o.block_reason || 'On hold')}</span>` : ''}`;
 }
 const CHF = { PCS: 'Website', RB: 'Raheel Bhai', Soyhouse: 'Soyhouse', Daraz: 'Daraz', Client: 'Rameez Bhai', Candle: 'Candle dept' };
 const CHS = { PCS: 'WEB', RB: 'RB', Soyhouse: 'SOY', Daraz: 'DRZ', Client: 'RZ', Candle: 'CDL' };
@@ -917,7 +922,7 @@ function renderOrders() {
   const chip = (key, k, n, c, on) => `<button class="c${on ? ' on' : ''}" data-${key}="${k}">${n}<b>${c}</b></button>`;
   const filt = ozone !== 'all' || otile !== 'all' || of.ch !== 'all' || of.rt !== 'all' || of.q;
   return `<div class="ohead"><h2>Orders</h2><span class="sp"></span><button class="btn ghost" data-holdr>Hold reasons</button><button class="btn sky" data-add>+ New order</button></div>
-  <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show in route' : '✓ Hide in route'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
+  <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show handed over' : '✓ Hide handed over'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
   <div class="otiles">${OTILES.map(([k, n]) => `<button class="tile${tcls[k] || ''}${otile === k ? ' on' : ''}" data-otile="${k}"><small>${n}</small><b>${orders.filter(o => inZn(o, ozone) && inTile(o, k)).length}</b></button>`).join('')}</div>
   <div class="ochips"><span>Open orders:</span>${Object.keys(RTI).map(k => { const c = live.filter(o => o.route === k).length; return c || of.rt === k ? chip('ofrt', k, RTI[k], c, of.rt === k) : ''; }).join('')}
     <i></i>${Object.keys(CHN).map(k => { const c = live.filter(o => o.channel === k).length; return c || of.ch === k ? chip('ofch', k, CHN[k], c, of.ch === k) : ''; }).join('')}</div>
@@ -976,15 +981,15 @@ function render() {
 // current step in words + tone, for phone cards
 function curStep(o) {
   if (o.stage === 'cancelled') return ['Cancelled', 'mute'];
-  if (o.stage === 'delivered') return ['Delivered', 'ok'];
+  if (o.stage === 'delivered') return [doneName(o), 'ok'];
   if (o.stage === 'returned') return ['Returned', 'bad'];
   if (o.blocked) return ['On hold: ' + esc(o.block_reason || ''), 'hold'];
   const i = ONEXT(o); if (i === 2 && o.stock_status === 'short') return ['Waiting for stock', 'hold'];
-  const n = i === 8 ? 'In route' : 'Next: ' + (OSTEPS[i] || ['', ''])[1];
+  const n = i === 8 ? handTo(o) : 'Next: ' + (OSTEPS[i] || ['', ''])[1];
   return [n, late(o) ? 'bad' : 'c'];
 }
-// ✓ in route, ✓✓ delivered (start of each row)
-const tick = o => o.stage === 'delivered' ? '<span class="tk2" title="Delivered">✓✓</span>' : o.stage === 'dispatched' ? '<span class="tk1" title="In route">✓</span>' : '<span class="tk0"></span>';
+// ✓ handed over, ✓✓ delivered (start of each row)
+const tick = o => o.stage === 'delivered' ? '<span class="tk2" title="${doneName(o)}">✓✓</span>' : o.stage === 'dispatched' ? '<span class="tk1" title="${handTo(o)}">✓</span>' : '<span class="tk0"></span>';
 // short order number for lists: last 4 digits (channel column already shows the source)
 const shortNo = o => { const d = String(o.code || '').replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : esc(o.code); };
 // date divider row between days in order lists
