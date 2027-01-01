@@ -603,7 +603,7 @@ function renderRiderEasy() {
   for (const o of orders) {
     if (!RIDER_RT.includes(o.route) || !mine(o)) continue;
     let st = null;
-    if (o.stage === 'ready' && !o.blocked && o.slip_on) st = 'take';
+    if (o.stage === 'ready' && !o.blocked && (o.slip_on || o.channel === 'Candle')) st = 'take';
     else if (['new', 'printed', 'packed', 'ready'].includes(o.stage) && !o.blocked) st = 'coming';
     else if (o.stage === 'dispatched' && o.blocked) st = 'fail';
     else if (o.stage === 'dispatched' && !handed.has('O:' + o.id)) st = 'with';
@@ -666,8 +666,8 @@ function renderRiderEasy() {
 function renderRider() {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
-  const take = orders.filter(o => o.stage === 'ready' && RIDER_RT.includes(o.route) && !o.blocked && o.slip_on).sort(urgentFirst);
-  const noSlip = orders.filter(o => ['packed', 'ready'].includes(o.stage) && RIDER_RT.includes(o.route) && !o.slip_on).length;
+  const take = orders.filter(o => o.stage === 'ready' && RIDER_RT.includes(o.route) && !o.blocked && (o.slip_on || o.channel === 'Candle')).sort(urgentFirst);
+  const noSlip = orders.filter(o => ['packed', 'ready'].includes(o.stage) && RIDER_RT.includes(o.route) && !o.slip_on && o.channel !== 'Candle').length;
   const tOpen = tasks.filter(t => t.status === 'open' && t.due_day <= todayPK()).sort(urgentFirst);
   const later = tasks.filter(t => t.status === 'open' && t.due_day > todayPK());
   const onO = orders.filter(o => o.stage === 'dispatched' && RIDER_RT.includes(o.route) && !o.blocked && !handed.has('O:' + o.id) && pkDate(o.stage_at) >= RIDER_FROM);
