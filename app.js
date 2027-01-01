@@ -870,10 +870,13 @@ function myClock() {
 // Workshop phone attendance: choose name → read today's code aloud in a voice message
 const ATK = 'pcsAttTok';
 const attTok = () => { try { return localStorage.getItem(ATK) || ''; } catch (_) { return ''; } };
-let attDevOk = null;
+let attDevOk = null, kClaimTried = false;
 const kioskPeople = () => people.filter(p => !/sohaib/i.test(p.name) && p.active !== false);
 function renderKiosk() {
-  if (!attTok()) return `<section><h2>Attendance</h2><div class="empty">Attendance is marked only on the workshop phone.<br>Ask Rameez to register the workshop phone.</div></section>`;
+  if (!attTok()) {
+    if (!kClaimTried) { kClaimTried = true; sb.rpc('claim_att_device').then(({ data }) => { if (data) { try { localStorage.setItem(ATK, data); } catch (_) {} attDevOk = true; toast('Attendance is on for this phone'); } render(); }); return '<section><h2>Attendance</h2><p class="meta">Checking…</p></section>'; }
+    return `<section><h2>Attendance</h2><div class="empty">Attendance is marked only on the workshop phone.<br>Ask Rameez to turn it on for this phone.</div></section>`;
+  }
   if (attDevOk === null) { sb.rpc('att_device_ok', { p_token: attTok() }).then(({ data }) => { attDevOk = !!data; render(); }); return '<section><h2>Attendance</h2><p class="meta">Checking…</p></section>'; }
   if (!attDevOk) return `<section><h2>Attendance</h2><div class="empty">This phone is no longer the workshop phone. Ask Rameez.</div></section>`;
   const day = todayPK();
@@ -909,7 +912,7 @@ function renderAttendance() {
     month = `<h2 style="margin-top:24px">Month</h2>${monNav()}${people.map(p => `<div class="row" style="margin-top:14px"><h3>${esc(p.name)}</h3><span class="sp"></span><button class="btn ghost sm" data-attcopy="${p.id}">📋 Copy</button></div><p class="sub">${dutyTxt(p.id)}</p>${monthTable(p.id)}`).join('')}
     <div class="acts" style="margin-top:12px"><button class="btn ghost" data-addperson>+ Add person</button></div>`;
   }
-  const devCard = `<div class="card devc"><div class="row"><b>📱 Workshop phone</b><span class="sp"></span>${attTok() ? '<span class="pill ok">✓ This phone is the workshop phone</span>' : '<button class="btn ghost sm" data-regdev>Make this the workshop phone</button>'}</div><p class="meta">Saeed, Aliyan and Furqan mark In / Out only on the workshop phone, with a voice message reading a code.</p></div>`;
+  const devCard = `<div class="card devc"><div class="row"><b>📱 Workshop phone</b><span class="sp"></span>${attTok() ? '<span class="pill ok">✓ This phone is the workshop phone</span>' : '<button class="btn ghost sm" data-regdev>Make this the workshop phone</button>'}<button class="btn sky sm" data-grantws>Turn on for Saeed's phone</button></div><p class="meta">Saeed, Aliyan and Furqan mark In / Out only on the workshop phone, with a voice message reading a code.</p></div>`;
   return `<section><h2>Today's attendance</h2><p class="sub">Tap when someone arrives and when they leave. Time is saved automatically.</p>${devCard}<div class="list">${list || '<div class="empty">No people added</div>'}</div>${month}</section>`;
 }
 function renderPetty(embed = false) {
@@ -1427,6 +1430,8 @@ document.addEventListener('click', async e => {
     const path = await upload('kv', 'att');
     if (!path) { t.disabled = false; t.textContent = 'Save'; return toast('Voice did not upload — try again'); }
     await rpc('kiosk_attendance', { p_token: attTok(), p_person: Number(d.savekio), p_kind: d.kind, p_audio: path, p_code: d.code }, d.kind === 'in' ? 'In saved' : 'Out saved'); }
+  else if (d.grantws !== undefined) { t.disabled = true; const { data: pr } = await sb.from('profiles').select('id').eq('person_id', 1).maybeSingle(); if (!pr) return toast('Saeed account not found');
+    const { error } = await sb.rpc('grant_att_device', { p_user: pr.id, p_minutes: 30 }); if (error) return toast(error.message); toast('Done — Saeed opens Attendance on his phone within 30 minutes'); t.disabled = false; }
   else if (d.regdev !== undefined) { t.disabled = true;
     const { data, error } = await sb.rpc('register_att_device', { p_name: 'Workshop phone' }); if (error) return toast(error.message);
     try { localStorage.setItem(ATK, data); } catch (_) {} attDevOk = true; toast('This phone is now the workshop phone'); render(); }
