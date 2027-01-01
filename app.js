@@ -779,14 +779,14 @@ function renderKiosk() {
     const btn = !a?.check_in ? `<button class="btn sky" data-kio="in" data-pid="${p.id}">In</button>` : !a?.check_out ? `<button class="btn hotb" data-kio="out" data-pid="${p.id}">Out</button>` : '<span class="pill ok">Done for today</span>';
     return `<div class="card krow"><div class="row"><b class="id" style="font-size:20px">${esc(p.name)}</b><span class="meta">In ${hm(a?.check_in)} · Out ${hm(a?.check_out)}</span><span class="sp"></span>${btn}</div></div>`; }).join('')}</div></section>`;
 }
-function kioskSheet(pid, kind) {
-  const p = people.find(x => x.id === pid), code = String(Math.floor(1000000 + Math.random() * 9000000));
+function kioskSheet(pid, kind, self = false) {
+  const p = people.find(x => x.id === pid) || { name: me.display_name }, code = String(Math.floor(1000000 + Math.random() * 9000000));
   open(`<h3>${esc(p.name)} · ${kind === 'in' ? 'In' : 'Out'}</h3>
   <p class="meta">Tap Record and say:</p>
   <div class="ksay">"Main ${esc(p.name)}, ${kind === 'in' ? 'aa gaya hoon' : 'ja raha hoon'}. Aaj ka code:"</div>
   <div class="kcode">${code.slice(0, 3)} ${code.slice(3, 5)} ${code.slice(5)}</div>
   ${voiceField('Voice message (required)', 'kv')}
-  <div class="acts"><button class="btn sky" data-savekio="${pid}" data-kind="${kind}" data-code="${code}">Save ${kind === 'in' ? 'In' : 'Out'}</button>${back}</div>`);
+  <div class="acts"><button class="btn sky" ${self ? 'data-saverv="1"' : `data-savekio="${pid}"`} data-kind="${kind}" data-code="${code}">Save ${kind === 'in' ? 'In' : 'Out'}</button>${back}</div>`);
 }
 function renderAttendance() {
   if (!isAdmin() && me?.role !== 'rider') return renderKiosk();
@@ -1484,8 +1484,12 @@ document.addEventListener('click', async e => {
       <label class="field">Address (optional)<input type="text" id="adr" value="${esc(o.address || '')}"></label><div class="acts"><button class="btn sky" data-savearea="${o.id}">Save</button>${back}</div>`); }
   else if (d.savearea) { const a = $('arn').value.trim(); if (!a) return toast('Write the area'); t.disabled = true; await rpc('set_area', { p_order: Number(d.savearea), p_area: a, p_address: $('adr').value.trim() }, 'Area saved'); }
   else if (d.rec) toggleRec(d.rec, t);
-  else if (d.riderout !== undefined) { if (!confirm('Finish your duty for today (Out)?')) return; t.disabled = true; const p = await getPos(); await rpc('rider_out', gp(p), 'Out saved. Good night!'); }
-  else if (d.arrive !== undefined) { t.disabled = true; const p = await getPos(); await rpc('rider_arrived', gp(p), 'Arrival time saved'); }
+  else if (d.riderout !== undefined) kioskSheet(me.person_id, 'out', true);
+  else if (d.arrive !== undefined) kioskSheet(me.person_id, 'in', true);
+  else if (d.saverv) { if (!pend.kv?.length) return toast('Record the voice message first'); t.disabled = true; t.textContent = 'Saving…';
+    const path = await upload('kv', 'att');
+    if (!path) { t.disabled = false; t.textContent = 'Save'; return toast('Voice did not upload — try again'); }
+    const p = await getPos(); await rpc('rider_att_voice', { p_kind: d.kind, p_audio: path, p_code: d.code, ...gp(p) }, d.kind === 'in' ? 'In saved' : 'Out saved. Good night!'); }
   else if (d.startroute !== undefined) {
     const os = [...document.querySelectorAll('.pick[data-o]:checked')].map(c => Number(c.dataset.o)), tsk = [...document.querySelectorAll('.pick[data-t]:checked')].map(c => Number(c.dataset.t));
     if (!os.length && !tsk.length) return toast('Tick at least one parcel or task');
@@ -1557,6 +1561,7 @@ document.addEventListener('click', async e => {
     else await rpc('report_problem', { p_order: o.id, p_reason: v, p_note: $('bn').value.trim() }, isAdmin() ? 'Order put on hold' : 'Problem reported'); }
   else if (d.unblock) await rpc('resolve_problem', { p_order: Number(d.unblock), p_note: null }, 'Hold released');
   // attendance, petty
+  else if (d.att && !isAdmin()) kioskSheet(me.person_id, d.att, true);
   else if (d.att) await rpc('mark_attendance', { p_person: Number(d.pid), p_kind: d.att }, d.att === 'in' ? 'Checked in' : 'Checked out');
   else if (d.attfix) { const p = people.find(x => x.id === Number(d.attfix)); open(`<h3>Fix time: ${esc(p.name)}</h3><label class="field">Date<input type="date" id="fd" value="${todayPK()}"></label><label class="field">Check in<input type="time" id="fi"></label><label class="field">Check out<input type="time" id="fo"></label><div class="acts"><button class="btn sky" data-savefix="${p.id}">Save</button>${back}</div>`); }
   else if (d.savefix) { const dd = $('fd').value, fi = $('fi').value, fo = $('fo').value; if (!dd || (!fi && !fo)) return toast('Enter a time');
