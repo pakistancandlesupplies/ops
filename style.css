@@ -647,3 +647,8 @@ img.thumb,video.thumb{cursor:zoom-in}
 .ostep i.endc.wide b.dd{flex:0 0 auto;padding:4px 6px;white-space:nowrap}
 .otbl .stw .ostep i.endc.wide{flex:0 0 auto;min-width:max-content}
 .ostep i.endc.wide b:not(.dd){padding:4px 6px}
+
+.pbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}
+.pbr{display:flex;justify-content:space-between;padding:3px 0;font-size:14px}.pbr b{font-weight:600}
+.pbr.disc b{color:#15803d}.pbr.tot{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:15px}.pbr.tot b{font-weight:700}
+.warnt{color:#b45309;margin:4px 0 0}

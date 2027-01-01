@@ -1133,6 +1133,16 @@ const radios = (name, map, sel) => `<div class="opts">${Object.entries(map).map(
 const val = name => pane.querySelector(`[name=${name}]:checked`)?.value;
 const back = '<button class="btn ghost" data-close>Back</button>';
 
+
+// Price breakdown from Shopify: products, delivery, COD fee, discount
+function priceBox(o) {
+  if (o.price_items == null) return '';
+  const r = n => 'Rs ' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const it = Number(o.price_items), sh = Number(o.price_ship || 0), cf = Number(o.price_cod || 0), ds = Number(o.price_disc || 0), tot = it + sh + cf - ds;
+  const row = (k, v, c = '') => `<div class="pbr ${c}"><span>${k}</span><b>${v}</b></div>`;
+  const diff = o.route !== 'leopards' && Math.abs(tot - Number(o.amount || 0)) >= 1;
+  return `<div class="pbox">${row('Products', r(it))}${row('Delivery charge', sh ? r(sh) : 'Free')}${cf ? row('COD fee', r(cf)) : ''}${ds ? row('Discount', '− ' + r(ds), 'disc') : ''}${row('Total (Shopify)', r(tot), 'tot')}${diff ? `<p class="meta warnt">App amount is ${r(o.amount)} — different from Shopify</p>` : ''}</div>`;
+}
 async function detail(o) {
   open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3><p class="meta">Loading history…</p>`);
   const { data: ev } = await sb.from('order_events').select('*').eq('order_id', o.id).order('created_at');
@@ -1158,6 +1168,7 @@ async function detail(o) {
   ${o.stage !== 'cancelled' ? jStrip(o, ev) : ''}
   ${RIDER_RT.includes(o.route) && ['dispatched', 'delivered'].includes(o.stage) ? `<div class="mks" style="margin:-4px 0 8px">${marks(o)}</div>` : ''}
   <div class="row"><span class="pill">${CH[o.channel] || o.channel}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}${track(o)}${isAdmin() ? `<span class="sp amt">${amt(o)}</span>` : ''}</div>
+  ${isAdmin() ? priceBox(o) : ''}
   <p class="meta" style="margin:8px 0 0">${isAdmin() ? (o.cod ? 'COD' : 'Online') + ' · ' : ''}${esc(o.city)}${o.phone ? ' · <a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a>' : ''}${o.address ? '<br>' + esc(o.address) : ''}<br><span style="white-space:pre-line">${esc(o.items)}</span>
   ${o.route ? `<br>Route: ${RT[o.route]}${o.courier_service ? ' · ' + esc(o.courier_service) : ''}${o.courier_discount ? ' · discounted' : ''}${isAdmin() && o.tracking ? ' · Tracking: ' + esc(o.tracking) : ''}${isAdmin() && o.ship_charge ? ' · charges ' + rs(o.ship_charge) : ''}` : ''}
   ${o.pay_method && isAdmin() ? `<br>Payment on delivery: ${PAY[o.pay_method]}${o.collected ? ' ' + rs(o.collected) : ''}` : ''}</p>
