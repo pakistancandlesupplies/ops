@@ -350,9 +350,9 @@ function renderRiderDash() {
   const stCell = o => `<span class="rst rst-${st(o)}">${SL[st(o)]}</span>${o.cond === 'complaint' ? ' <span class="mk n">Complaint</span>' : ''}`;
   const mkTable = list => `<div class="otw wdesk"><table class="otbl rdtbl"><thead><tr><th>From</th><th>Order</th><th>Customer</th><th>Area</th><th>Medium</th><th class="n">Payment</th><th>Contact</th><th>Asked</th><th>Checked</th><th>Status</th><th>Ready at</th><th>Time</th></tr></thead><tbody>
     ${list.map(o => `<tr data-open="${o.id}" class="${zoneCls(o)}"><td>${fromTag(o)}</td><td class="no">${shortNo(o)}</td><td class="cu">${esc(o.customer)}</td><td>${o.area ? esc(o.area) : '<span class="meta">not set</span>'}</td><td><span class="b m">${RTI[o.route] || ''}</span></td>
-      <td class="n">${o.cod ? rs(o.amount) : '<span class="meta">No payment</span>'}</td><td>${con(o)}</td><td>${yn(o.check_asked)}</td><td>${yn(o.check_ok)}</td><td>${stCell(o)}</td><td>${readyAt(o)}</td><td class="meta">${hm(o.stage_at)}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">Nothing here</td></tr>'}</tbody></table></div>
+      <td class="n">${o.cod ? rs(dueAmt(o)) : '<span class="meta">No payment</span>'}</td><td>${con(o)}</td><td>${yn(o.check_asked)}</td><td>${yn(o.check_ok)}</td><td>${stCell(o)}</td><td>${readyAt(o)}</td><td class="meta">${hm(o.stage_at)}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">Nothing here</td></tr>'}</tbody></table></div>
     <div class="mlist">${list.map(o => `<div class="mrow ${zoneCls(o)}"><button class="mr-i" data-open="${o.id}"><span class="mr-1">${fromTag(o)}<b>${shortNo(o)}</b><span class="mr-c">${esc(o.customer)}</span></span>
-      <span class="mr-2">${o.area ? '📍 ' + esc(o.area) : '📍 not set'} · ${RTI[o.route] || ''} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}</span><span class="mks" style="margin-top:4px">${marks(o)}</span></button>
+      <span class="mr-2">${o.area ? '📍 ' + esc(o.area) : '📍 not set'} · ${RTI[o.route] || ''} · ${o.cod ? 'COD ' + rs(dueAmt(o)) : 'No payment'}</span><span class="mks" style="margin-top:4px">${marks(o)}</span></button>
       <div class="mr-a">${stCell(o)}${readyAt(o)}</div></div>`).join('') || '<div class="empty">Nothing here</div>'}</div>`;
   const tlist = `<div class="list">${rt.sort((a, b) => ts(b.created_at) - ts(a.created_at)).map(t => taskCard(t)).join('') || '<div class="empty">No tasks</div>'}</div>`;
   return `<div class="big"><div class="kpi act"><b>${rs(cd.closing)}</b><span>Cash with rider</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'round').length}</b><span>In round now</span></div><div class="kpi"><b>${ro.filter(o => st(o) === 'done' && today(o.stage_at)).length}</b><span>Delivered today</span></div></div>
@@ -638,7 +638,7 @@ function renderRiderEasy() {
     const b = SLB[r.st];
     if (r.t === 'o') { const o = r.o;
       return `<div class="erow ${zoneCls(o)}${picked(r) ? ' pk' : ''}"><button class="mr-i" data-open="${o.id}"><span class="mr-1">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}${from(r)}<b>${shortNo(o)}</b><span class="mr-c">${esc(o.customer)}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}</span>
-        <span class="mr-2">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${RTI[o.route] || ''} · ${o.cod ? '<b>Collect ' + rs(o.amount) + '</b>' : 'No payment'}</span>${o.instructions ? `<span class="mr-2">📝 ${esc(o.instructions)}</span>` : ''}</button>
+        <span class="mr-2">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${RTI[o.route] || ''} · ${o.cod ? '<b>Collect ' + rs(dueAmt(o)) + '</b>' : 'No payment'}</span>${o.instructions ? `<span class="mr-2">📝 ${esc(o.instructions)}</span>` : ''}</button>
         <div class="er-r"><span class="ob ob-${b[0]}">${b[1]}</span>${readyAt(o)}</div>
         ${r.st === 'with' && selfDel(o) && !isAdmin() ? `<div class="er-c">${contactRow(o)}</div>` : ''}${act(r) ? `<div class="er-a">${act(r)}${r.st === 'with' ? `<button class="btn ghost sm" data-rnote="${o.id}">🎤</button>` : ''}</div>` : ''}</div>`; }
     const t = r.k;
@@ -698,12 +698,12 @@ function renderRider() {
   <div class="cols"><section>
   ${open || onO.length || onT.length ? `<h2>${open ? 'Round ' + open.trip + ' · left ' + hm(open.created_at) : 'Out for delivery'}</h2><p class="sub">At each customer: give the parcel, let them check it, then tap Delivered</p>
     ${onO.length ? `<div class="list">${onO.slice().sort((x, y) => (x.round_seq || 99) - (y.round_seq || 99)).map(onCard).join('')}</div>` : ''}${onT.length ? `<div style="height:10px"></div>${listOf(onT, t => taskCard(t, `<div class="acts"><button class="btn sky" data-tdone="${t.id}">Done</button><button class="btn hotb" data-tfail="${t.id}">Not done</button></div>`))}` : ''}
-    ${open && take.length ? `<h3 class="rarea" style="margin-top:16px">Ready at the workshop · add to this round?</h3><div class="list">${take.map(o => `<div class="rline" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b> ${readyAt(o)}<br><span class="meta">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}</span></span><button class="btn sky sm" data-addround="${o.id}">+ Add</button></div>`).join('')}</div>` : ''}
+    ${open && take.length ? `<h3 class="rarea" style="margin-top:16px">Ready at the workshop · add to this round?</h3><div class="list">${take.map(o => `<div class="rline" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b> ${readyAt(o)}<br><span class="meta">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${o.cod ? 'COD ' + rs(dueAmt(o)) : 'No payment'}</span></span><button class="btn sky sm" data-addround="${o.id}">+ Add</button></div>`).join('')}</div>` : ''}
     ${open ? `<button class="btn wide" style="margin-top:12px" data-endroute>Round ${open.trip} finished · back at workshop</button>` : ''}` : ''}
   ${open || rplan ? '' : (() => { const coming = orders.filter(o => RIDER_RT.includes(o.route) && ['new', 'printed', 'packed'].includes(o.stage) && !o.blocked && ts(o.created_at) >= ts(RIDER_FROM + 'T00:00:00+05:00'));
       const box = (k, h, f) => { const r = take.filter(f), c = coming.filter(f);
         return `<div class="rbox rbox-${k}"><h3>${h} <span class="meta">${r.length} ready${c.length ? ' · ' + c.length + ' being packed' : ''}</span></h3>
-          ${r.map(o => `<button class="rline" data-open="${o.id}"><b>${shortNo(o)} · ${esc(o.customer)} ${readyAt(o)}</b><span class="meta">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${RTI[o.route] || ''} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}</span></button>`).join('')}
+          ${r.map(o => `<button class="rline" data-open="${o.id}"><b>${shortNo(o)} · ${esc(o.customer)} ${readyAt(o)}</b><span class="meta">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${RTI[o.route] || ''} · ${o.cod ? 'COD ' + rs(dueAmt(o)) : 'No payment'}</span></button>`).join('')}
           ${c.map(o => `<button class="rline wait" data-open="${o.id}"><b>${shortNo(o)} · ${esc(o.customer)}</b><span class="meta">Being packed at the workshop · ${o.area ? esc(o.area) : 'area not set'}</span></button>`).join('')}
           ${!r.length && !c.length ? '<div class="meta">Nothing right now</div>' : ''}</div>`; };
       return `<h2 style="margin-top:6px">Parcels for you</h2>${box('saeed', 'From Saeed · our workshop', o => o.channel !== 'Candle')}${box('asif', 'From Asif · candle department', o => o.channel === 'Candle')}
@@ -713,7 +713,7 @@ function renderRider() {
     : `<div class="rplan"><div class="row"><h2>Plan round ${tripNo}</h2><span class="sp"></span><button class="btn ghost sm" data-planx>Cancel</button></div>
       <p class="sub"><b>Step 1:</b> tap the parcels you are taking, in the order you will go — first tap = 1st stop</p>
       ${take.length || tOpen.length ? `${Object.entries(byArea).sort((x, y) => y[1].length - x[1].length).map(([ar, l]) => `<h3 class="rarea">${esc(ar)} <span class="meta">${l.length}</span></h3><div class="list">${l.map(o => { const i = rplan.ids.indexOf(o.id);
-          return `<div class="rsel${i >= 0 ? ' on' : ''}"><button class="rsel-b" data-rsel="${o.id}"><span class="rnum">${i >= 0 ? i + 1 : '+'}</span><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b> ${readyAt(o)}${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'No payment'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></button><div style="padding:0 8px 6px 50px">${areaBtn(o)}</div></div>`; }).join('')}</div>`).join('')}
+          return `<div class="rsel${i >= 0 ? ' on' : ''}"><button class="rsel-b" data-rsel="${o.id}"><span class="rnum">${i >= 0 ? i + 1 : '+'}</span><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b> ${readyAt(o)}${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(dueAmt(o)) : 'No payment'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></button><div style="padding:0 8px 6px 50px">${areaBtn(o)}</div></div>`; }).join('')}</div>`).join('')}
         ${tOpen.length ? `<h3 class="rarea">Tasks <span class="meta">${tOpen.length}</span></h3><div class="list">${tOpen.map(t => { const on = rplan.tids.includes(t.id);
           return `<div class="rsel${on ? ' on' : ''}"><button class="rsel-b" data-rselt="${t.id}"><span class="rnum">${on ? '✓' : '+'}</span><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}</span></span></button></div>`; }).join('')}</div>` : ''}` : '<div class="empty">Nothing ready yet</div>'}
       ${rplan.ids.length ? `<h3 style="margin-top:16px">Step 2: your route (${rplan.ids.length} stops)</h3><p class="sub">Change the order with ▲ ▼ · then contact each customer</p>
@@ -996,34 +996,34 @@ function renderOrders() {
   const badge = o => { const k = OSTAT(o), [c, n] = OBADGE[k]; return `<span class="b ${c}" title="${k === 'hold' ? esc(o.block_reason + (o.block_note ? ' · ' + o.block_note : '')) : ''}">${k === 'hold' ? 'On hold: ' + esc(o.block_reason || '') : n}</span>${late(o) && !o.blocked ? ' <span class="b rt">Late</span>' : ''}`; };
   const chip = (key, k, n, c, on) => `<button class="c${on ? ' on' : ''}" data-${key}="${k}">${n}<b>${c}</b></button>`;
   const filt = ozone !== 'all' || otile !== 'all' || of.ch !== 'all' || of.rt !== 'all' || of.q;
+  const otk = (of.ch === 'all' || of.ch === 'Task') && (otile === 'all' || otile === 'way') && of.rt === 'all' ? tasks.filter(t => ['open', 'onroute'].includes(t.status) && (!of.q || [t.title, t.details, t.pick_from, t.drop_to].join(' ').toLowerCase().includes(of.q.toLowerCase()))).sort((x, y) => (x.due_day || '').localeCompare(y.due_day || '')) : [];
+  const tst = t => t.status === 'onroute' ? '<span class="b wy">With rider</span>' : '<span class="b rd">To take</span>';
+  const tdate = t => t.due_day ? (t.due_day === todayPK() ? 'Today' : new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })) : '';
+  const tcol = t => t.collect && t.collect !== 'none' ? (t.collect_amount ? rs(t.collect_amount) : t.collect) : '—';
+  const taskTr = t => `<tr class="z-task"><td><span class="co cof co-Task">Rider task</span></td><td class="no">T-${t.id}</td><td class="meta">${tdate(t)}</td><td class="cu"><b>${esc(t.title)}</b>${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}</td><td class="n">${tcol(t)}</td><td>${TK[t.kind] || ''}</td><td class="grow">${tst(t)}</td><td class="meta">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td><span class="b m">🛵 Rider</span></td><td></td></tr>`;
+  const taskCardM = t => `<div class="omc z-task"><div class="omc-1"><b>T-${t.id}</b><span class="co cof co-Task">Rider task</span><span class="sp"></span><b>${tcol(t)}</b></div><div class="omc-2"><b>${esc(t.title)}</b></div><div class="omc-3">${TK[t.kind] || ''}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''} · ${tdate(t)}</div>${t.details ? `<div class="omc-3">📝 ${esc(t.details)}</div>` : ''}<div class="omc-4">${tst(t)}</div></div>`;
   return `<div class="ohead"><h2>Orders</h2><span class="sp"></span><button class="btn ghost" data-holdr>Hold reasons</button><button class="btn sky" data-add>+ New order</button></div>
   <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show handed over' : '✓ Hide handed over'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
   <div class="otiles">${OTILES.map(([k, n]) => `<button class="tile${tcls[k] || ''}${otile === k ? ' on' : ''}" data-otile="${k}"><small>${n}</small><b>${orders.filter(o => inZn(o, ozone) && inTile(o, k)).length}</b></button>`).join('')}</div>
   <div class="ochips"><span>Open orders:</span>${Object.keys(RTI).map(k => { const c = live.filter(o => o.route === k).length; return c || of.rt === k ? chip('ofrt', k, RTI[k], c, of.rt === k) : ''; }).join('')}
-    <i></i>${Object.keys(CHN).map(k => { const c = live.filter(o => o.channel === k).length; return c || of.ch === k ? chip('ofch', k, CHN[k], c, of.ch === k) : ''; }).join('')}</div>
-  ${(() => { const ot = tasks.filter(t => ['open', 'onroute'].includes(t.status)).sort((a, b) => (a.due_day || '').localeCompare(b.due_day || '') || b.urgent - a.urgent);
-    if (!ot.length) return '';
-    const TST = { open: ['rd', 'To take'], onroute: ['wy', 'With rider'] };
-    return `<details class="otasks" open><summary><b>🛵 Rider tasks</b> <span class="meta">${ot.length} open</span></summary><div class="elist">${ot.map(t => `<div class="erow etask"><div class="mr-i"><span class="mr-1"><span class="src src-t">Task</span><b>${esc(t.title)}</b>${t.urgent ? '<span class="pill urg">URGENT</span>' : ''}</span>
-      <span class="mr-2">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.due_day && t.due_day !== todayPK() ? ' · ' + (t.due_day < todayPK() ? 'from ' : 'for ') + new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' }) : ''}</span>${t.details ? `<span class="mr-2">📝 ${esc(t.details)}</span>` : ''}</div>
-      <div class="er-r"><span class="ob ob-${TST[t.status][0]}">${TST[t.status][1]}</span></div></div>`).join('')}</div></details>`; })()}
+    <i></i>${Object.keys(CHN).map(k => { const c = live.filter(o => o.channel === k).length; return c || of.ch === k ? chip('ofch', k, CHN[k], c, of.ch === k) : ''; }).join('')}${(() => { const c = tasks.filter(t => ['open', 'onroute'].includes(t.status)).length; return c || of.ch === 'Task' ? chip('ofch', 'Task', 'Rider tasks', c, of.ch === 'Task') : ''; })()}</div>
   <div class="obox">
     <div class="otools"><input type="search" id="oq" placeholder="Search order #, name, phone, city, tracking…" value="${esc(of.q)}" aria-label="Search orders">
       ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
     <div class="otw odesk"><table class="otbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th class="n">Amount</th><th>Payment mode</th><th class="grow">Status</th><th>Tracking</th><th>Medium</th><th class="n">Items</th></tr></thead>
-    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
+    <tbody>${opage === 0 ? otk.map(taskTr).join('') : ''}${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
       <td class="cu" title="${esc(o.customer)} · ${esc(o.city || '')}">${esc(o.customer)} · <span class="${/karachi|\bkhi\b|کراچی/i.test(o.city || '') ? 'khi' : 'ncity'}">${esc(o.city || '')}</span></td>
       <td class="n">${Number(o.amount) > 0 ? rs(o.amount) : '<span class="mute">—</span>'}</td>
       <td>${o.cod ? '<span class="b cod">COD</span>' : '<span class="b">Online</span>'}</td>
       <td class="grow"><div class="stw">${stepper(o)}</div></td>
       <td class="${o.tracking ? '' : 'mute'}">${o.tracking ? esc(o.tracking) : needTk(o) ? `<button class="tkadd" data-addtk="${o.id}" title="Add tracking">+ Add</button>` : '—'}</td>
-      <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>'}</tbody></table></div>
-    <div class="omlist">${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); const st = curStep(o);
+      <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`).join('') || (otk.length && opage === 0 ? '' : '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>')}</tbody></table></div>
+    <div class="omlist">${opage === 0 ? otk.map(taskCardM).join('') : ''}${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); const st = curStep(o);
       return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + `<div class="omc ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}" data-open="${o.id}">
       <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.amount) : '—'}</b></div>
       <div class="omc-2">${esc(o.customer)} · ${esc(o.city || '')}</div>
       <div class="omc-3">${o.route ? RTI[o.route] : 'Medium not set'} · ${o.cod ? 'COD' : 'Online'} · ${nItems(o) || 0} items</div>
-      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}<span class="sp"></span><button class="msgb" data-cmsg="${o.id}" aria-label="Copy customer update">💬 Update</button></div></div>`; }).join('') || '<div class="empty">No orders</div>'}</div>
+      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}<span class="sp"></span><button class="msgb" data-cmsg="${o.id}" aria-label="Copy customer update">💬 Update</button></div></div>`; }).join('') || (otk.length && opage === 0 ? '' : '<div class="empty">No orders</div>')}</div>
     <div class="ofoot"><span>${list.length ? `${opage * oper + 1}–${Math.min(list.length, (opage + 1) * oper)} of ${list.length}` : '0'}</span>
       <label class="meta">Per page <select id="oper">${[25, 50, 100].map(n => `<option${n === oper ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <span class="sp"></span><button class="btn ghost" data-opg="prev"${opage ? '' : ' disabled'}>‹</button><span class="meta">Page ${opage + 1} / ${pages}</span><button class="btn ghost" data-opg="next"${opage < pages - 1 ? '' : ' disabled'}>›</button></div>
@@ -1216,13 +1216,14 @@ const back = '<button class="btn ghost" data-close>Back</button>';
 
 
 // Price breakdown from Shopify: products, delivery, COD fee, discount
+const collectLine = o => o.cod && (RIDER_RT.includes(o.route) || /karachi/i.test(o.city || '')) ? `<div class="pbr tot3"><span>Rider collects${o.collect_amt != null ? ' <span class="meta">(set by you)</span>' : ''}</span><b>${rs(dueAmt(o))} <button class="linkb" data-setcol="${o.id}">✎ Change</button></b></div>` : '';
 function priceBox(o) {
-  if (o.price_items == null) return '';
+  if (o.price_items == null) return o.cod && isAdmin() ? `<div class="pbox">${collectLine(o)}</div>` : '';
   const r = n => 'Rs ' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
   const it = Number(o.price_items), sh = Number(o.price_ship || 0), cf = Number(o.price_cod || 0), ds = Number(o.price_disc || 0), tot = it + sh + cf - ds;
   const row = (k, v, c = '') => `<div class="pbr ${c}"><span>${k}</span><b>${v}</b></div>`;
   const diff = o.route !== 'leopards' && Math.abs(tot - Number(o.amount || 0)) >= 1;
-  return `<div class="pbox">${row('Products', r(it))}${row('Delivery charge', sh ? r(sh) : 'Free')}${cf ? row('COD fee', r(cf)) : ''}${ds ? row('Discount', '− ' + r(ds), 'disc') : ''}${row('Total (Shopify)', r(tot), 'tot')}${cf && (RIDER_RT.includes(o.route) || /karachi/i.test(o.city || '')) ? row('Total without COD fee', r(tot - cf), 'tot2') : ''}${diff ? `<p class="meta warnt">App amount is ${r(o.amount)} — different from Shopify</p>` : ''}</div>`;
+  return `<div class="pbox">${row('Products', r(it))}${row('Delivery charge', sh ? r(sh) : 'Free')}${cf ? row('COD fee', r(cf)) : ''}${ds ? row('Discount', '− ' + r(ds), 'disc') : ''}${row('Total (Shopify)', r(tot), 'tot')}${cf && (RIDER_RT.includes(o.route) || /karachi/i.test(o.city || '')) ? row('Total without COD fee', r(tot - cf), 'tot2') : ''}${diff ? `<p class="meta warnt">App amount is ${r(o.amount)} — different from Shopify</p>` : ''}${collectLine(o)}</div>`;
 }
 async function detail(o) {
   open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3><p class="meta">Loading history…</p>`);
@@ -1347,8 +1348,12 @@ function cashSheet(k) {
   <div class="acts"><button class="btn sky" data-savecash="${k}">Save</button>${back}</div>`);
   if ($('noslip')) $('noslip').addEventListener('change', e => { $('nsf').hidden = !e.target.checked; });
 }
+// What the rider should collect: Karachi orders are collected WITHOUT the COD fee
+const dueAmt = o => { if (!o.cod) return 0; if (o.collect_amt != null) return Number(o.collect_amt); const a = Number(o.amount || 0), cf = Number(o.price_cod || 0);
+  if (cf && o.price_items != null && Math.abs(a - (Number(o.price_items) + Number(o.price_ship || 0) + cf - Number(o.price_disc || 0))) < 1 && (RIDER_RT.includes(o.route) || /karachi/i.test(o.city || ''))) return a - cf;
+  return a; };
 function payChoice(def, amount) {
-  return `${radios('pm', PAY, def)}<label class="field">Cash received (Rs)<input type="number" id="amt" inputmode="numeric" value="${amount || 0}"></label>`;
+  return `${radios('pm', PAY, def)}<label class="field">Cash received (Rs)<input type="number" id="amt" inputmode="numeric" placeholder="${amount ? 'To collect ' + Math.round(amount) : '0'}"></label>`;
 }
 function bookSheet(p, courier) {
   open(`<h3>Book: ${esc(p.customer)}</h3><p class="meta">${esc(p.code)} · ${esc(p.city || '')} · ${esc(p.courier_service || p.service || '')}${(p.courier_discount || p.discounted) ? ' · discounted' : ''}</p>
@@ -1486,12 +1491,12 @@ document.addEventListener('click', async e => {
     await rpc('pack_order', { p_order: Number(d.savepack), p_checked: n, p_total: tot, p_photo: p1, p_photo2: p2 }, 'Packed and checked'); }
   else if (d.slip) { const o = find(d.slip); open(`<h3>${esc(o.code)}: label on every carton</h3><p class="meta">${esc(o.customer)} · ${esc(o.city)} · ${o.route ? RT[o.route] : 'route not set yet'}</p>${photoField('Photo of the parcel with label (optional)')}<div class="acts"><button class="btn sky" data-saveslip="${o.id}">Label is on</button>${back}</div>`); }
   else if (d.saveslip) { t.disabled = true; const ps = await uploadAll('ph', d.saveslip), p = ps[0] || null; if (ps.length > 1) await sb.rpc('add_photos', { p_order: Number(d.saveslip), p_paths: ps.slice(1), p_note: 'Label on carton' }); await rpc('slip_done', { p_order: Number(d.saveslip), p_photo: p }, 'Label on — ready to ship'); }
-  else if (d.deliver) { const o = find(d.deliver); open(`<h3>${esc(o.code)}: collected</h3><p class="meta">${esc(o.customer)} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}${photoField()}<div class="acts"><button class="btn sky" data-savedel="${o.id}">Customer collected</button>${back}</div>`); }
+  else if (d.deliver) { const o = find(d.deliver); open(`<h3>${esc(o.code)}: collected</h3><p class="meta">${esc(o.customer)} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>${payChoice(o.cod ? 'cash' : 'none', dueAmt(o))}${photoField()}<div class="acts"><button class="btn sky" data-savedel="${o.id}">Customer collected</button>${back}</div>`); }
   else if (d.admindel) { const o = find(d.admindel), rider = RIDER_RT.includes(o.route);
     const cashWho = rider ? `<div id="cw"><p class="meta" style="margin:8px 0 4px">Who has the cash?</p>${radios('cw', { rider: 'The rider (added to the rider\'s cash)', me: 'Received by me / office' }, 'rider')}</div>` : '';
     open(`<h3>${esc(o.code)}: delivered</h3><p class="meta">${esc(o.customer)} · ${o.route ? RT[o.route] : 'Medium not set'} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
     ${o.stage !== 'dispatched' ? `<p class="warn">Current stage is "${ST[o.stage]}". It will move straight to Delivered.</p>` : ''}
-    <p class="meta" style="margin:8px 0 4px">Payment</p>${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}${cashWho}
+    <p class="meta" style="margin:8px 0 4px">Payment</p>${payChoice(o.cod ? 'cash' : 'none', dueAmt(o))}${cashWho}
     <label class="field">Note (optional)<input id="dnote" placeholder="e.g. rider confirmed, written in the notebook"></label>
     ${photoField('Photo (optional)')}<div class="acts"><button class="btn sky" data-saveadel="${o.id}">Delivered</button>${back}</div>`); }
   else if (d.saveadel) { t.disabled = true; const o = find(d.saveadel), pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0;
@@ -1521,19 +1526,25 @@ document.addEventListener('click', async e => {
     const ok = await rpc('start_route', { p_orders: rstart.os, p_tasks: rstart.tsk, ...gp(p), p_photo: ph, p_wait_reason: why || null, p_wait_min: rstart.wm }, 'Round started. Drive safe!');
     if (ok !== false) rplan = null;
     if (ok !== false && vc.length) for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } }
-  else if (d.rdel) { const o = find(d.rdel); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: delivered</h3><p class="meta">${esc(areaOf(o))} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>
+  else if (d.rdel) { const o = find(d.rdel); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: delivered</h3><p class="meta">${esc(areaOf(o))} · ${o.cod ? '<b>To collect ' + rs(dueAmt(o)) + '</b>' + (dueAmt(o) !== Number(o.amount) ? ' (without COD fee)' : '') : 'No payment to collect'}</p>
       <p class="meta">Fill these in any order — each one is optional</p>
       <div class="field"><span>Asked the customer to check the parcel?</span></div>${radios('ak', { yes: 'Yes, asked', no: 'No' }, '')}
       <div class="field"><span>Customer checked it?</span></div>${radios('ck', { yes: 'Yes, checked', no: 'No' }, '')}
       <div class="field"><span>Items</span></div>${radios('cn', { ok: 'All correct', complaint: 'Complaint' }, '')}
       <label class="field" id="cnf" hidden>What is the complaint?<input type="text" id="cnt"></label>
-      ${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}
+      <div class="field"><span>Money received <span class="meta">— write exactly what you got</span></span></div>
+      <div class="paysplit"><label class="field">💵 Cash (Rs)<input type="number" id="pcash" inputmode="numeric" placeholder="0"></label><label class="field">📲 Online (Rs)<input type="number" id="ponl" inputmode="numeric" placeholder="0"></label></div>
+      <label class="field">Anything different? (optional)<input type="text" id="pnote" placeholder="e.g. customer paid less, rest tomorrow"></label>
       ${photoField('Delivery photo')}${voiceField('Voice note: complaint or extra note (optional)')}
       <div class="acts"><button class="btn sky" data-saverdel="${o.id}">Delivered</button>${back}</div>`);
     pane.querySelectorAll('input[name=cn]').forEach(r => r.addEventListener('change', () => { $('cnf').hidden = val('cn') !== 'complaint'; })); }
   else if (d.saverdel) { const id = Number(d.saverdel), cn = val('cn'), note = $('cnt')?.value.trim() || '';
     if (cn === 'complaint' && !note && !pend.vc?.length) return toast('Write or record the complaint');
-    t.disabled = true; const pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, [ph, p] = await Promise.all([upload('ph', id), getPos()]), vc = await uploadAll('vc', 'voice');
+    const ca = Math.max(0, Number($('pcash').value) || 0), on = Math.max(0, Number($('ponl').value) || 0), pn = $('pnote').value.trim();
+    t.disabled = true; const pm = ca ? 'cash' : on ? 'online' : 'none', a = ca, [ph, p] = await Promise.all([upload('ph', id), getPos()]), vc = await uploadAll('vc', 'voice');
+    { const o = find(id), due = o ? dueAmt(o) : 0, parts = [ca ? 'Cash ' + rs(ca) : '', on ? 'Online ' + rs(on) : ''].filter(Boolean);
+      const txt = `Payment: ${parts.join(' + ') || 'nothing received'}${o?.cod && Math.abs(ca + on - due) >= 1 ? ` · to collect was ${rs(due)} (difference ${rs(ca + on - due)})` : ''}${pn ? ' · ' + pn : ''}`;
+      if (ca || on || pn || o?.cod) await sb.rpc('add_voice', { p_order: id, p_path: null, p_note: txt }); }
     const yn = v => v === 'yes' ? true : v === 'no' ? false : null;
     await sb.rpc('rider_check', { p_order: id, p_asked: yn(val('ak')), p_check: yn(val('ck')), p_cond: cn || null, p_note: note });
     if (vc.length) await sb.rpc('add_voice', { p_order: id, p_path: vc[0], p_note: cn === 'complaint' ? 'Complaint' : 'Delivery note' });
@@ -1556,6 +1567,14 @@ document.addEventListener('click', async e => {
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
   else if (d.addround) { t.disabled = true; await rpc('add_to_round', { p_order: Number(d.addround) }, 'Added to this round'); }
+  else if (d.setcol) { const o = find(d.setcol); open(`<h3>${shortNo(o)} · amount to collect</h3><p class="meta">Order total ${rs(o.amount)}${o.price_cod ? ' · COD fee ' + rs(o.price_cod) : ''}</p>
+      <label class="field">Rider should collect (Rs)<input type="number" id="colv" inputmode="numeric" value="${dueAmt(o)}"></label>
+      <div class="acts"><button class="btn sky" data-savecol="${o.id}">Save</button>${o.collect_amt != null ? `<button class="btn ghost" data-savecol="${o.id}" data-reset="1">Back to automatic</button>` : ''}${back}</div>`); }
+  else if (d.savecol) { const id = Number(d.savecol), o = find(id), v = d.reset ? null : Number($('colv').value);
+    if (!d.reset && !(v >= 0)) return toast('Write the amount'); t.disabled = true;
+    const { error } = await sb.from('orders').update({ collect_amt: v }).eq('id', id); if (error) return toast(error.message);
+    await sb.from('order_events').insert({ order_id: id, kind: 'note', stage: o.stage, note: v == null ? 'Amount to collect back to automatic' : 'Amount to collect set to ' + rs(v), actor: me.id, actor_name: me.display_name });
+    toast('Saved'); close(); load(); }
   else if (d.rtile) { rtile = d.rtile; render(); }
   else if (d.rhd !== undefined) { rhd = !rhd; try { localStorage.setItem('rhd', rhd ? '1' : '0'); } catch (_) {} render(); }
   else if (d.etake) { rplan = rplan || { ids: [], tids: [] }; const id = Number(d.etake), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); if (!rplan.ids.length && !rplan.tids.length) rplan = null; render(); }
@@ -1581,7 +1600,7 @@ document.addEventListener('click', async e => {
     t.disabled = true; const p = await getPos();
     await rpc('start_route', { p_orders: os, p_tasks: tsk, ...gp(p) }, 'Route started. Drive safe!'); }
   else if (d.endroute !== undefined) { t.disabled = true; const p = await getPos(); await rpc('end_route', gp(p), 'Route finished'); }
-  else if (d.stop) { const o = find(d.stop); open(`<h3>${esc(o.code)}: delivered</h3><p class="meta">${esc(o.customer)} · ${esc(o.city)} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>${payChoice(o.cod ? 'cash' : 'none', o.cod ? Number(o.amount) : 0)}${photoField('Photo: parcel at door, or payment screenshot')}<div class="acts"><button class="btn sky" data-savestop="${o.id}">Delivered</button>${back}</div>`); }
+  else if (d.stop) { const o = find(d.stop); open(`<h3>${esc(o.code)}: delivered</h3><p class="meta">${esc(o.customer)} · ${esc(o.city)} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</p>${payChoice(o.cod ? 'cash' : 'none', dueAmt(o))}${photoField('Photo: parcel at door, or payment screenshot')}<div class="acts"><button class="btn sky" data-savestop="${o.id}">Delivered</button>${back}</div>`); }
   else if (d.savestop) { t.disabled = true; const pm = val('pm') || 'none', a = pm === 'cash' ? Number($('amt').value) || 0 : 0, [ph, p] = await Promise.all([upload('ph', d.savestop), getPos()]);
     await rpc('rider_stop', { p_order: Number(d.savestop), p_result: 'delivered', p_reason: null, p_collected: a, p_pay: pm, p_photo: ph, ...gp(p) }, 'Delivered'); }
   else if (d.fail) blockSheet(find(d.fail), FAIL, 'why not delivered?', 'Save');

@@ -674,3 +674,8 @@ img.thumb,video.thumb{cursor:zoom-in}
 .erow .ob-rd{background:#fee2e2;color:#991b1b}.erow .ob-wy{background:#fef3c7;color:#92400e}.erow .ob-dv{background:#dcfce7;color:#166534}
 .erow .ob-hd{background:#ffedd5;color:#9a3412}.erow .ob-w{background:#e2e8f0;color:#334155}
 .otasks{margin:10px 0}.otasks>summary{cursor:pointer;padding:8px 0}
+.paysplit{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+.co-Task{background:#ede9fe!important;color:#5b21b6!important}
+.otbl tr.z-task,.omc.z-task{background:#f5f3ff}
+.pbr.tot3{border-top:1px dashed var(--line);margin-top:4px;padding-top:6px}.pbr.tot3 .linkb{font-size:13px;margin-left:6px}
