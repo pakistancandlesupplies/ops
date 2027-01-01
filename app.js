@@ -714,6 +714,24 @@ const monNext = m => { const [y, mm] = m.split('-').map(Number); return mm === 1
 const monPrev = m => { const [y, mm] = m.split('-').map(Number); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, '0')}`; };
 const monName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-PK', { month: 'long', year: 'numeric' });
 const monNav = () => `<div class="rdnav"><button class="btn ghost" data-amon="${monPrev(amon)}">‹ ${monName(monPrev(amon)).split(' ')[0]}</button><b>${monName(amon)}</b>${amon < todayPK().slice(0, 7) ? `<button class="btn ghost" data-amon="${monNext(amon)}">${monName(monNext(amon)).split(' ')[0]} ›</button>` : '<span></span>'}</div>`;
+
+// Month attendance as plain text (copy → paste in a chat)
+function attText(pid) {
+  const p = people.find(x => x.id === pid), recs = att.filter(a => a.person_id === pid && a.day.startsWith(amon));
+  if (!recs.length) return '';
+  const cur = amon === todayPK().slice(0, 7), first = recs.map(a => a.day).sort()[0], last = cur ? todayPK() : new Date(Date.UTC(+amon.slice(0, 4), +amon.slice(5, 7), 0)).toISOString().slice(0, 10);
+  const dl = d => new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' });
+  let tw = 0, tl = 0, to = 0, nd = 0, ns = 0; const lines = [];
+  for (let d = new Date(first + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= last; d.setUTCDate(d.getUTCDate() + 1)) {
+    const k = d.toISOString().slice(0, 10), a = recs.find(x => x.day === k), sun = d.getUTCDay() === 0;
+    if (!a && sun) { tw += duty(pid).min; ns++; lines.push(`${dl(k)}: Sunday off`); continue; }
+    if (!a) { lines.push(`${dl(k)}: No record`); continue; }
+    const r = shiftOf(a); if (r) { tw += r.w; tl += r.less; to += r.over; nd++; }
+    lines.push(`${dl(k)}: In ${hm(a.check_in)} · Out ${hm(a.check_out)}${r ? ` · ${fmtM(r.w)}${r.less ? ` · less ${fmtM(r.less)}` : ''}${r.over ? ` · over ${fmtM(r.over)}` : ''}` : ' · open'}`);
+  }
+  const net = to - tl;
+  return `*${p.name} · Attendance · ${monName(amon)}*\n${dutyTxt(pid)}\n\n${lines.join('\n')}\n\n*Total:* ${nd} days${ns ? ` + ${ns} Sunday${ns > 1 ? 's' : ''}` : ''} · worked ${fmtM(tw)}\nLess time: ${tl ? fmtM(tl) : '—'} · Overtime: ${to ? fmtM(to) : '—'}\n*Net:* ${net === 0 ? '0' : (net > 0 ? '+' : '−') + fmtM(Math.abs(net))}`;
+}
 function monthTable(pid) {
   const recs = att.filter(a => a.person_id === pid && a.day.startsWith(amon));
   if (!recs.length) return '<div class="empty">No days in this month</div>';
@@ -726,7 +744,8 @@ function monthTable(pid) {
     if (!a && sun) { tw += duty(pid).min; ns++; return `<tr class="sun"><td>${dl(d)}</td><td colspan="2">Sunday off</td><td>${fmtM(duty(pid).min)}</td><td class="meta" colspan="2">counted as full day</td></tr>`; }
     if (!a) return `<tr class="abs"><td>${dl(d)}</td><td colspan="5" class="meta">No record</td></tr>`;
     const r = shiftOf(a); if (r) { tw += r.w; tl += r.less; to += r.over; nd++; }
-    return `<tr><td>${dl(d)}</td><td>${hm(a.check_in)}</td><td>${hm(a.check_out)}</td>
+    const vc = (au, cd) => au ? `<div class="avc">${aud(au)}${cd ? `<span class="meta">code ${cd}</span>` : ''}</div>` : '';
+    return `<tr><td>${dl(d)}</td><td>${hm(a.check_in)}${isAdmin() ? vc(a.in_audio, a.in_code) : ''}</td><td>${hm(a.check_out)}${isAdmin() ? vc(a.out_audio, a.out_code) : ''}</td>
       <td>${r ? fmtM(r.w) : '<span class="meta">open</span>'}</td><td class="${r?.less ? 'minus' : 'meta'}">${r?.less ? '−' + fmtM(r.less) : '—'}</td><td class="${r?.over ? 'plus' : 'meta'}">${r?.over ? '+' + fmtM(r.over) : '—'}</td></tr>`; }).join('');
   const net = to - tl;
   return `<div style="overflow-x:auto"><table class="tbl atbl"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Less time</th><th>Overtime</th></tr></thead><tbody>${body}</tbody>
@@ -740,7 +759,32 @@ function myClock() {
   return `<div class="clockc"><div><b>My time today</b><span class="meta">${st}</span></div>
     ${!a?.check_in ? `<button class="btn sky" data-att="in" data-pid="${me.person_id}">In</button>` : !a?.check_out ? `<button class="btn hotb" data-att="out" data-pid="${me.person_id}">Out</button>` : '<span class="pill ok">Done for today</span>'}</div>`;
 }
+
+// Workshop phone attendance: choose name → read today's code aloud in a voice message
+const ATK = 'pcsAttTok';
+const attTok = () => { try { return localStorage.getItem(ATK) || ''; } catch (_) { return ''; } };
+let attDevOk = null;
+const kioskPeople = () => people.filter(p => !/sohaib/i.test(p.name) && p.active !== false);
+function renderKiosk() {
+  if (!attTok()) return `<section><h2>Attendance</h2><div class="empty">Attendance is marked only on the workshop phone.<br>Ask Rameez to register the workshop phone.</div></section>`;
+  if (attDevOk === null) { sb.rpc('att_device_ok', { p_token: attTok() }).then(({ data }) => { attDevOk = !!data; render(); }); return '<section><h2>Attendance</h2><p class="meta">Checking…</p></section>'; }
+  if (!attDevOk) return `<section><h2>Attendance</h2><div class="empty">This phone is no longer the workshop phone. Ask Rameez.</div></section>`;
+  const day = todayPK();
+  return `<section><h2>Attendance</h2><p class="sub">Tap your name. Read the code on the screen in a voice message.</p><div class="list">${kioskPeople().map(p => { const a = att.find(x => x.person_id === p.id && x.day === day);
+    const btn = !a?.check_in ? `<button class="btn sky" data-kio="in" data-pid="${p.id}">In</button>` : !a?.check_out ? `<button class="btn hotb" data-kio="out" data-pid="${p.id}">Out</button>` : '<span class="pill ok">Done for today</span>';
+    return `<div class="card krow"><div class="row"><b class="id" style="font-size:20px">${esc(p.name)}</b><span class="meta">In ${hm(a?.check_in)} · Out ${hm(a?.check_out)}</span><span class="sp"></span>${btn}</div></div>`; }).join('')}</div></section>`;
+}
+function kioskSheet(pid, kind) {
+  const p = people.find(x => x.id === pid), code = String(Math.floor(1000000 + Math.random() * 9000000));
+  open(`<h3>${esc(p.name)} · ${kind === 'in' ? 'In' : 'Out'}</h3>
+  <p class="meta">Tap Record and say:</p>
+  <div class="ksay">"Main ${esc(p.name)}, ${kind === 'in' ? 'aa gaya hoon' : 'ja raha hoon'}. Aaj ka code:"</div>
+  <div class="kcode">${code.slice(0, 3)} ${code.slice(3, 5)} ${code.slice(5)}</div>
+  ${voiceField('Voice message (required)', 'kv')}
+  <div class="acts"><button class="btn sky" data-savekio="${pid}" data-kind="${kind}" data-code="${code}">Save ${kind === 'in' ? 'In' : 'Out'}</button>${back}</div>`);
+}
 function renderAttendance() {
+  if (!isAdmin() && me?.role !== 'rider') return renderKiosk();
   if (!isAdmin()) {
     return `<section><h2>My time</h2><p class="sub">Tap In when you arrive and Out when you leave. The time is saved by itself.</p>
     ${me?.person_id ? myClock() : '<div class="empty">Your account is not linked yet — ask Rameez</div>'}
@@ -755,10 +799,11 @@ function renderAttendance() {
   if (isAdmin()) {
     const days = [...new Set(att.map(a => a.day))].sort().reverse();
     const hrs = a => a?.check_in && a?.check_out ? ((ts(a.check_out) - ts(a.check_in)) / 36e5).toFixed(1) + 'h' : '';
-    month = `<h2 style="margin-top:24px">Month</h2>${monNav()}${people.map(p => `<h3 style="margin-top:14px">${esc(p.name)}</h3><p class="sub">${dutyTxt(p.id)}</p>${monthTable(p.id)}`).join('')}
+    month = `<h2 style="margin-top:24px">Month</h2>${monNav()}${people.map(p => `<div class="row" style="margin-top:14px"><h3>${esc(p.name)}</h3><span class="sp"></span><button class="btn ghost sm" data-attcopy="${p.id}">📋 Copy</button></div><p class="sub">${dutyTxt(p.id)}</p>${monthTable(p.id)}`).join('')}
     <div class="acts" style="margin-top:12px"><button class="btn ghost" data-addperson>+ Add person</button></div>`;
   }
-  return `<section><h2>Today's attendance</h2><p class="sub">Tap when someone arrives and when they leave. Time is saved automatically.</p><div class="list">${list || '<div class="empty">No people added</div>'}</div>${month}</section>`;
+  const devCard = `<div class="card devc"><div class="row"><b>📱 Workshop phone</b><span class="sp"></span>${attTok() ? '<span class="pill ok">✓ This phone is the workshop phone</span>' : '<button class="btn ghost sm" data-regdev>Make this the workshop phone</button>'}</div><p class="meta">Saeed, Aliyan and Furqan mark In / Out only on the workshop phone, with a voice message reading a code.</p></div>`;
+  return `<section><h2>Today's attendance</h2><p class="sub">Tap when someone arrives and when they leave. Time is saved automatically.</p>${devCard}<div class="list">${list || '<div class="empty">No people added</div>'}</div>${month}</section>`;
 }
 function renderPetty(embed = false) {
   const sign = c => (c.kind === 'in' ? 1 : -1) * Number(c.amount);
@@ -911,7 +956,7 @@ function render() {
   if (me.role === 'courier') { $('app').innerHTML = renderCourier(); return; }
   const navs = me.role === 'owner' ? [['krc', 'Karachi'], ['leo', 'Leopards'], ['rameez', 'Rameez'], ['more', 'More']]
     : isAdmin() ? [['orders', 'Orders'], ['timeline', 'Timeline'], ['photos', 'Photos'], ['parcels', 'Workshop'], ['rider', 'Rider'], ['leopards', 'Leopards'], ['att', 'Attendance'], ['petty', 'Petty cash'], ['krc', 'Raheel Bhai view']]
-    : me.role === 'packing' ? [['parcels', 'Work'], ['tasks', 'Rider tasks'], ['petty', 'Petty cash'], ['att', 'My time']]
+    : me.role === 'packing' ? [['parcels', 'Work'], ['tasks', 'Rider tasks'], ['petty', 'Petty cash'], ['att', 'Attendance']]
     : [['parcels', 'My day'], ['rdash', 'Dashboard'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
@@ -1246,6 +1291,16 @@ document.addEventListener('click', async e => {
   else if (d.phz) { ph.z = d.phz; render(); }
   else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
   else if (d.rscr) { rscr = d.rscr; if (rscr === 'report') rview = 'day'; render(); }
+  else if (d.kio) kioskSheet(Number(d.pid), d.kio);
+  else if (d.savekio) { if (!pend.kv?.length) return toast('Record the voice message first'); t.disabled = true; t.textContent = 'Saving…';
+    const path = await upload('kv', 'att');
+    if (!path) { t.disabled = false; t.textContent = 'Save'; return toast('Voice did not upload — try again'); }
+    await rpc('kiosk_attendance', { p_token: attTok(), p_person: Number(d.savekio), p_kind: d.kind, p_audio: path, p_code: d.code }, d.kind === 'in' ? 'In saved' : 'Out saved'); }
+  else if (d.regdev !== undefined) { t.disabled = true;
+    const { data, error } = await sb.rpc('register_att_device', { p_name: 'Workshop phone' }); if (error) return toast(error.message);
+    try { localStorage.setItem(ATK, data); } catch (_) {} attDevOk = true; toast('This phone is now the workshop phone'); render(); }
+  else if (d.attcopy) { const tx = attText(Number(d.attcopy)); if (!tx) return toast('Nothing to copy for this month');
+    try { await navigator.clipboard.writeText(tx); toast('Attendance copied — paste it in the chat'); } catch { open(`<h3>Copy attendance</h3><textarea class="cpta" rows="14">${esc(tx)}</textarea>${back}`); } }
   else if (d.amon) { amon = d.amon; load(); }
   else if (d.rdgo) { const t = new Date(rday + 'T12:00:00+05:00'); t.setDate(t.getDate() + Number(d.rdgo)); const n = t.toISOString().slice(0, 10); rday = n > todayPK() ? todayPK() : n; rview = 'day'; load(); }
   else if (d.rdt) { rdt = d.rdt; render(); }

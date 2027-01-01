@@ -636,3 +636,8 @@ img.thumb,video.thumb{cursor:zoom-in}
 .incam-shot:active{background:#fff}
 .incam-x{justify-self:start;border:0;border-radius:12px;background:#22c55e;color:#fff;font:700 17px Outfit,sans-serif;padding:12px 20px}
 .incam-last{justify-self:end;width:56px;height:56px;border-radius:10px;border:2px solid #fff;background:#333 center/cover}
+
+.ksay{font-size:18px;font-weight:600;margin:4px 0 8px}
+.kcode{font:700 44px/1.1 Outfit,sans-serif;letter-spacing:4px;text-align:center;background:#fef3c7;border:2px solid #f59e0b;border-radius:14px;padding:14px 8px;margin:6px 0 14px;color:#78350f}
+.avc{display:flex;flex-direction:column;gap:2px;margin-top:4px}.avc audio{height:30px;max-width:170px}
+.devc{background:#f0f9ff;border-color:#bae6fd}
