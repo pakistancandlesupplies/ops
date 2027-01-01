@@ -456,7 +456,7 @@ function renderRiderToday() {
       return `<li class="${good ? '' : 'bad'}"><span class="rtt">${hm(l.created_at)}</span><span class="rn">${j + 1}</span><div>${nm(l)}<div class="${good ? 'okt' : 'badt'}">${good ? '✓' : '✗'} ${LOGK[l.kind]} <span class="meta">· ${g} ${j ? "after previous" : "after leaving"}</span></div>${!good && l.note ? `<div class="meta">${esc(l.note)}</div>` : ''}</div></li>`; }).join('')
       + pend.map((o, j) => `<li class="pend"><span class="rtt">—</span><span class="rn">${r.stops.length + j + 1}</span><div><b>${esc(o.code)}</b> ${esc(o.customer)}${o.area ? ` <span class="meta">· ${esc(o.area)}</span>` : ''}<div class="meta">On the way</div></div></li>`).join('');
     items += `<li class="rnd"><div class="rndh"><b>🛵 Round ${i + 1}</b><span class="meta">left ${hm(r.s.created_at)}${r.end ? ' · back ' + hm(r.end.created_at) + ' · ' + dur(ts(r.end.created_at) - ts(r.s.created_at)) : open ? ' · <b style="color:#b45309">on the road now</b>' : ''}</span></div>
-      ${r.s.wait_reason || r.s.wait_min ? `<div class="meta">Before leaving: ${r.s.wait_min ? 'waited ' + fmtM(r.s.wait_min) + ' · ' : ''}${esc(r.s.wait_reason || '')}</div>` : ''}
+      ${r.s.wait_reason || r.s.wait_min ? `<div class="meta">Before leaving: ${r.s.wait_min ? 'waited ' + fmtM(r.s.wait_min) + ' · ' : ''}${esc((r.s.wait_reason || '').replace(/ ?·? ?🎤 voice note/, ''))}</div>` : ''}${r.s.audio_path ? `<div class="avc">🎤 ${aud(r.s.audio_path)}</div>` : ''}
       <ol class="rstops">${st || '<li class="pend"><div class="meta">No stops yet</div></li>'}</ol>${r.s.photo_path ? `<details><summary class="meta">Parcels photo</summary>${img(r.s.photo_path)}</details>` : ''}</li>`;
   });
   if (outL) items += pt(hm(outL.created_at), '🔴', '<b>Out</b> · duty finished');
@@ -988,6 +988,8 @@ function renderOrders() {
   const live = orders.filter(o => !['delivered', 'returned', 'cancelled'].includes(o.stage));
   let list = orders.filter(o => (!ohide || o.stage !== 'delivered' || otile === 'delivered') && (!ohideR || o.stage !== 'dispatched' || otile === 'way') && inZn(o, ozone) && inTile(o, otile) && (of.ch === 'all' || o.channel === of.ch) && (of.rt === 'all' || o.route === of.rt));
   if (of.q) { const q = of.q.toLowerCase(); list = list.filter(o => [o.code, o.customer, o.city, o.items, o.phone, o.tracking, o.address].join(' ').toLowerCase().includes(q)); }
+  const otk = (of.ch === 'all' || of.ch === 'Task') && (otile === 'all' || otile === 'way') && of.rt === 'all' ? tasks.filter(t => ['open', 'onroute'].includes(t.status) && (!of.q || [t.title, t.details, t.pick_from, t.drop_to].join(' ').toLowerCase().includes(of.q.toLowerCase()))).sort((x, y) => (x.due_day || '').localeCompare(y.due_day || '')) : [];
+  list = [...list, ...otk.map(t => ({ __t: t, id: 't' + t.id, created_at: t.created_at }))].sort((x, y) => ts(y.created_at) - ts(x.created_at));
   const pages = Math.max(1, Math.ceil(list.length / oper)); if (opage >= pages) opage = pages - 1;
   const rows = list.slice(opage * oper, (opage + 1) * oper);
   const tcls = { delivered: ' good', hold: ' hold', returned: ' bad', late: ' bad' };
@@ -996,7 +998,6 @@ function renderOrders() {
   const badge = o => { const k = OSTAT(o), [c, n] = OBADGE[k]; return `<span class="b ${c}" title="${k === 'hold' ? esc(o.block_reason + (o.block_note ? ' · ' + o.block_note : '')) : ''}">${k === 'hold' ? 'On hold: ' + esc(o.block_reason || '') : n}</span>${late(o) && !o.blocked ? ' <span class="b rt">Late</span>' : ''}`; };
   const chip = (key, k, n, c, on) => `<button class="c${on ? ' on' : ''}" data-${key}="${k}">${n}<b>${c}</b></button>`;
   const filt = ozone !== 'all' || otile !== 'all' || of.ch !== 'all' || of.rt !== 'all' || of.q;
-  const otk = (of.ch === 'all' || of.ch === 'Task') && (otile === 'all' || otile === 'way') && of.rt === 'all' ? tasks.filter(t => ['open', 'onroute'].includes(t.status) && (!of.q || [t.title, t.details, t.pick_from, t.drop_to].join(' ').toLowerCase().includes(of.q.toLowerCase()))).sort((x, y) => (x.due_day || '').localeCompare(y.due_day || '')) : [];
   const tst = t => t.status === 'onroute' ? '<span class="b wy">With rider</span>' : '<span class="b rd">To take</span>';
   const tdate = t => t.due_day ? (t.due_day === todayPK() ? 'Today' : new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })) : '';
   const tcol = t => t.collect && t.collect !== 'none' ? (t.collect_amount ? rs(t.collect_amount) : t.collect) : '—';
@@ -1011,19 +1012,19 @@ function renderOrders() {
     <div class="otools"><input type="search" id="oq" placeholder="Search order #, name, phone, city, tracking…" value="${esc(of.q)}" aria-label="Search orders">
       ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
     <div class="otw odesk"><table class="otbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th class="n">Amount</th><th>Payment mode</th><th class="grow">Status</th><th>Tracking</th><th>Medium</th><th class="n">Items</th></tr></thead>
-    <tbody>${opage === 0 ? otk.map(taskTr).join('') : ''}${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
+    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + (o.__t ? taskTr(o.__t) : `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
       <td class="cu" title="${esc(o.customer)} · ${esc(o.city || '')}">${esc(o.customer)} · <span class="${/karachi|\bkhi\b|کراچی/i.test(o.city || '') ? 'khi' : 'ncity'}">${esc(o.city || '')}</span></td>
       <td class="n">${Number(o.amount) > 0 ? rs(o.amount) : '<span class="mute">—</span>'}</td>
       <td>${o.cod ? '<span class="b cod">COD</span>' : '<span class="b">Online</span>'}</td>
       <td class="grow"><div class="stw">${stepper(o)}</div></td>
       <td class="${o.tracking ? '' : 'mute'}">${o.tracking ? esc(o.tracking) : needTk(o) ? `<button class="tkadd" data-addtk="${o.id}" title="Add tracking">+ Add</button>` : '—'}</td>
-      <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`).join('') || (otk.length && opage === 0 ? '' : '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>')}</tbody></table></div>
-    <div class="omlist">${opage === 0 ? otk.map(taskCardM).join('') : ''}${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); const st = curStep(o);
+      <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`)).join('') || '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>'}</tbody></table></div>
+    <div class="omlist">${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); if (o.__t) return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + taskCardM(o.__t); const st = curStep(o);
       return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + `<div class="omc ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}" data-open="${o.id}">
       <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.amount) : '—'}</b></div>
       <div class="omc-2">${esc(o.customer)} · ${esc(o.city || '')}</div>
       <div class="omc-3">${o.route ? RTI[o.route] : 'Medium not set'} · ${o.cod ? 'COD' : 'Online'} · ${nItems(o) || 0} items</div>
-      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}<span class="sp"></span><button class="msgb" data-cmsg="${o.id}" aria-label="Copy customer update">💬 Update</button></div></div>`; }).join('') || (otk.length && opage === 0 ? '' : '<div class="empty">No orders</div>')}</div>
+      <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}<span class="sp"></span><button class="msgb" data-cmsg="${o.id}" aria-label="Copy customer update">💬 Update</button></div></div>`; }).join('') || '<div class="empty">No orders</div>'}</div>
     <div class="ofoot"><span>${list.length ? `${opage * oper + 1}–${Math.min(list.length, (opage + 1) * oper)} of ${list.length}` : '0'}</span>
       <label class="meta">Per page <select id="oper">${[25, 50, 100].map(n => `<option${n === oper ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <span class="sp"></span><button class="btn ghost" data-opg="prev"${opage ? '' : ' disabled'}>‹</button><span class="meta">Page ${opage + 1} / ${pages}</span><button class="btn ghost" data-opg="next"${opage < pages - 1 ? '' : ' disabled'}>›</button></div>
@@ -1525,7 +1526,7 @@ document.addEventListener('click', async e => {
     await sb.rpc('round_order', { p_orders: rstart.os });
     const ok = await rpc('start_route', { p_orders: rstart.os, p_tasks: rstart.tsk, ...gp(p), p_photo: ph, p_wait_reason: why || null, p_wait_min: rstart.wm }, 'Round started. Drive safe!');
     if (ok !== false) rplan = null;
-    if (ok !== false && vc.length) for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } }
+    if (ok !== false && vc.length) { await sb.rpc('set_wait_audio', { p_path: vc[0] }); for (const oid of rstart.os) { await sb.rpc('add_voice', { p_order: oid, p_path: vc[0], p_note: 'Workshop wait: ' + ($('wwr')?.value.trim() || 'voice note') }); break; } } }
   else if (d.rdel) { const o = find(d.rdel); open(`<h3>${shortNo(o)} · ${esc(o.customer)}: delivered</h3><p class="meta">${esc(areaOf(o))} · ${o.cod ? '<b>To collect ' + rs(dueAmt(o)) + '</b>' + (dueAmt(o) !== Number(o.amount) ? ' (without COD fee)' : '') : 'No payment to collect'}</p>
       <p class="meta">Fill these in any order — each one is optional</p>
       <div class="field"><span>Asked the customer to check the parcel?</span></div>${radios('ak', { yes: 'Yes, asked', no: 'No' }, '')}
