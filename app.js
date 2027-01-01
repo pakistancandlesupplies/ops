@@ -429,16 +429,38 @@ function cashRows(admin) {
   return rows.length ? `<div class="tblw"><table class="tbl"><thead><tr><th>Time</th><th>Entry</th><th class="n">In</th><th class="n">Out</th></tr></thead><tbody>${rows.map(r => `<tr${r.x ? ' class="nb"' : ''}><td class="meta">${hm(r.t)}</td><td>${r.d}</td><td class="n plus">${r.in ? '+' + rs(r.in) : ''}</td><td class="n minus">${r.out ? '−' + rs(r.out) : ''}</td></tr>${r.x ? `<tr class="sub2"><td></td><td colspan="3">${r.x}</td></tr>` : ''}`).join('')}</tbody></table></div>` : '<div class="empty">No cash entries</div>';
 }
 
+// Rider day numbers: time at workshop / on rounds / going to deliveries / coming back
+let rrepText = '';
+function riderDayReport(L, rounds, inL, outL, isT) {
+  if (!inL && !rounds.length) { rrepText = ''; return null; }
+  const M = (a, b) => Math.max(0, Math.round((ts(b) - ts(a)) / 6e4));
+  const now = new Date().toISOString(), start = inL ? inL.created_at : rounds[0].s.created_at, end = outL ? outL.created_at : (isT ? now : (L.length ? L[L.length - 1].created_at : start));
+  let road = 0, go = 0, back = 0, wait = 0; const lines = [];
+  rounds.forEach((r, i) => {
+    const re = r.end ? r.end.created_at : (isT ? now : (r.stops.length ? r.stops[r.stops.length - 1].created_at : r.s.created_at));
+    const last = r.stops.length ? r.stops[r.stops.length - 1].created_at : null;
+    const rr = M(r.s.created_at, re), g = last ? M(r.s.created_at, last) : 0, bk = last && r.end ? M(last, r.end.created_at) : 0;
+    road += rr; go += g; back += bk; wait += Number(r.s.wait_min || 0);
+    lines.push(`Round ${i + 1}: ${hm(r.s.created_at)} – ${r.end ? hm(r.end.created_at) : 'on road'} (${fmtM(rr)}) · ${r.stops.length} stop${r.stops.length === 1 ? '' : 's'}${r.s.wait_min ? ` · waited ${fmtM(r.s.wait_min)} before` : ''}`);
+    let prev = r.s.created_at;
+    r.stops.forEach((l, j) => { const o = l.ref?.startsWith('O:') ? find(Number(l.ref.slice(2))) : null; lines.push(`   ${j + 1}. ${o ? o.code + ' ' + o.customer : (l.label || '')} — ${hm(l.created_at)} (${fmtM(M(prev, l.created_at))}) ${['delivered', 'handed', 'task_done'].includes(l.kind) ? '✓' : '✗'}`); prev = l.created_at; });
+  });
+  const total = M(start, end), ws = Math.max(0, total - road);
+  rrepText = `*Sohaib · ${dayLabel(rday)}*\nIn ${inL ? hm(inL.created_at) : '—'} · Out ${outL ? hm(outL.created_at) : '—'}\n\nAt workshop: ${fmtM(ws)}\nOn rounds: ${fmtM(road)}\n  Going to deliveries: ${fmtM(go)}\n  Coming back: ${fmtM(back)}\nWaited before rounds: ${wait ? fmtM(wait) : '—'}\n\n${lines.join('\n')}`;
+  return { ws, road, go, back, wait: wait || null };
+}
+
 // Rider day — one simple timeline, round by round (admin)
 function renderRiderToday() {
   const L = rlog, isT = rday === todayPK();
   const nav = `<div class="rdnav"><button class="btn ghost" data-rdgo="-1">‹ Previous day</button><b>${dayLabel(rday)}</b>${isT ? '<span></span>' : `<button class="btn ghost" data-rdgo="1">Next day ›</button>`}</div>`;
   const okK = ['delivered', 'handed', 'task_done'], badK = ['failed', 'task_failed'];
   const inL = L.find(l => l.kind === 'arrived'), outL = [...L].reverse().find(l => l.kind === 'out');
-  const rounds = []; let cur = null;
+  const rounds = [], loose = []; let cur = null;
   for (const l of L) {
     if (l.kind === 'start_route') { cur = { s: l, stops: [], end: null }; rounds.push(cur); }
     else if (cur && [...okK, ...badK].includes(l.kind)) cur.stops.push(l);
+    else if (!cur && [...okK, ...badK].includes(l.kind)) loose.push(l);
     else if (cur && l.kind === 'end_route') { cur.end = l; cur = null; }
   }
   const nOk = L.filter(l => okK.includes(l.kind)).length, nBad = L.filter(l => badK.includes(l.kind)).length;
@@ -459,9 +481,11 @@ function renderRiderToday() {
       ${r.s.wait_reason || r.s.wait_min ? `<div class="meta">Before leaving: ${r.s.wait_min ? 'waited ' + fmtM(r.s.wait_min) + ' · ' : ''}${esc((r.s.wait_reason || '').replace(/ ?·? ?🎤 voice note/, ''))}</div>` : ''}${r.s.audio_path ? `<div class="avc">🎤 ${aud(r.s.audio_path)}</div>` : ''}
       <ol class="rstops">${st || '<li class="pend"><div class="meta">No stops yet</div></li>'}</ol>${r.s.photo_path ? `<details><summary class="meta">Parcels photo</summary>${img(r.s.photo_path)}</details>` : ''}</li>`;
   });
+  loose.forEach(l => { const good = okK.includes(l.kind); items += pt(hm(l.created_at), good ? '✅' : '❌', `${nm(l)}<div class="${good ? 'okt' : 'badt'}">${LOGK[l.kind]} <span class="meta">· without a round</span></div>`); });
   if (outL) items += pt(hm(outL.created_at), '🔴', '<b>Out</b> · duty finished');
   return `${nav}
   <div class="rsum"><div><b>${inL ? hm(inL.created_at) : '—'}</b><span>In</span></div><div><b>${rounds.length}</b><span>Rounds</span></div><div><b>${nOk}${nBad ? ` <i>/ ${nBad}✗</i>` : ''}</b><span>Delivered</span></div><div><b>${rs(cd.closing)}</b><span>Cash with rider</span></div></div>
+  ${(() => { const R = riderDayReport(L, rounds, inL, outL, isT); return R ? `<div class="rrep">${[['🏠 At workshop', R.ws], ['🛵 On rounds', R.road], ['📦 Going to deliveries', R.go], ['↩ Coming back', R.back], ['⏳ Waited before rounds', R.wait]].map(([k, v]) => `<div><span>${k}</span><b>${v == null ? '—' : fmtM(v)}</b></div>`).join('')}</div><button class="btn ghost sm" data-rrepcopy style="margin:-4px 0 12px">📋 Copy day report</button>` : ''; })()}
   ${items ? `<ul class="rday">${items}</ul>` : `<p class="empty">Nothing yet${isT ? ' today' : ' on this day'}. Sohaib has not tapped In or started a round.</p>`}
   ${!inL && rounds.length ? '<p class="warn">● Sohaib did not tap In today</p>' : ''}
   <details class="rmore"><summary>More: cash entries, map, full log</summary>${cashSummary()}${cashRows(true)}${dayMap(L)}<div style="margin-top:10px"><button class="btn ghost wide" data-rscr="report">Open full day report</button></div></details>`;
@@ -598,15 +622,17 @@ function renderRiderEasy() {
   const rpid = isAdmin() ? (people.find(p => /sohaib/i.test(p.name))?.id || 3) : me?.person_id;
   const a = rpid ? att.find(x => x.person_id === rpid && x.day === todayPK()) : null;
   const isIn = arrived || a?.check_in, isOut = !!a?.check_out, tripNo = (rlog.filter(l => l.kind === 'start_route').length || 0) + 1;
+  const inRound = o => rlog.some(l => l.kind === 'start_route' && (l.note || '').split('\n').some(x => x.startsWith(o.code + ' ·')));
   const mine = o => RIDER_RT.includes(o.route) && ts(o.created_at) >= ts(RIDER_FROM + 'T00:00:00+05:00') || (RIDER_RT.includes(o.route) && pkDate(o.stage_at) >= RIDER_FROM);
   const rows = [];
   for (const o of orders) {
     if (!RIDER_RT.includes(o.route) || !mine(o)) continue;
     let st = null;
-    if (o.stage === 'ready' && !o.blocked && (o.slip_on || o.channel === 'Candle')) st = 'take';
+    if (o.deliver_on && o.deliver_on > todayPK() && !['delivered', 'cancelled', 'returned'].includes(o.stage)) st = 'later';
+    else if (o.stage === 'ready' && !o.blocked && (o.slip_on || o.channel === 'Candle')) st = 'take';
     else if (['new', 'printed', 'packed', 'ready'].includes(o.stage) && !o.blocked) st = 'coming';
     else if (o.stage === 'dispatched' && o.blocked) st = 'fail';
-    else if (o.stage === 'dispatched' && !handed.has('O:' + o.id)) st = 'with';
+    else if (o.stage === 'dispatched' && !handed.has('O:' + o.id)) st = inRound(o) ? 'with' : 'take';
     else if (o.stage === 'delivered' && today(o.delivered_at || o.stage_at)) st = 'done';
     if (st) rows.push({ t: 'o', o, st, sq: o.round_seq || 99 });
   }
@@ -624,12 +650,13 @@ function renderRiderEasy() {
   const ORD = { with: 0, take: 1, coming: 2, fail: 3, done: 4, later: 5 };
   const list = rows.filter(r => rtile === 'all' ? r.st !== 'later' && !(rhd && r.st === 'done') : r.st === rtile).sort((x, y) => ORD[x.st] - ORD[y.st] || x.sq - y.sq || (y.t === 'o' && y.o.urgent) - (x.t === 'o' && x.o.urgent));
   const picked = r => rplan && (r.t === 'o' ? rplan.ids.includes(r.o.id) : rplan.tids.includes(r.k.id));
-  const SLB = { take: ['rd', 'To take'], with: ['wy', 'With me'], done: ['dv', 'Done'], fail: ['hd', 'Not done'], coming: ['w', 'Being packed'], later: ['w', 'Later'] };
+  const SLB = { take: ['rd', 'To take'], with: ['wy', 'With me'], done: ['dv', 'Done'], fail: ['hd', 'Not done'], coming: ['w', 'Being packed'], later: ['w', 'Later day'] };
   const from = r => r.t === 't' ? '<span class="src src-t">Task</span>' : fromTag(r.o);
   const act = r => {
-    if (isAdmin()) return '';
+    if (isAdmin()) return ['take', 'with', 'fail', 'coming', 'later'].includes(r.st) ? `<button class="btn ghost sm" ${r.t === 'o' ? `data-mvday="${r.o.id}"` : `data-mvtask="${r.k.id}"`}>📅 Move to another day</button>` : '';
     if (r.st === 'take' && !open) { const on = picked(r), n = on && r.t === 'o' ? rplan.ids.indexOf(r.o.id) + 1 : ''; return `<button class="btn ${on ? 'sky' : 'ghost'} sm" ${r.t === 'o' ? `data-etake="${r.o.id}"` : `data-etaket="${r.k.id}"`}>${on ? '✓ Taking' + (n ? ' · stop ' + n : '') : '＋ Take'}</button>`; }
     if (r.st === 'take' && open && r.t === 'o') return `<button class="btn ghost sm" data-addround="${r.o.id}">＋ Add to round</button>`;
+    if (r.st === 'take' && open && r.t === 't') return `<button class="btn ghost sm" data-addtround="${r.k.id}">＋ Add to round</button>`;
     if (r.st === 'with' && r.t === 'o') return selfDel(r.o) ? `<button class="btn sky sm" data-rdel="${r.o.id}">✓ Delivered</button><button class="btn hotb sm" data-rfail="${r.o.id}">✗ Not delivered</button>` : `<button class="btn sky sm" data-rhand="${r.o.id}">✓ Handed over</button><button class="btn hotb sm" data-rfail="${r.o.id}">✗ Not</button>`;
     if (r.st === 'with' && r.t === 't') return `<button class="btn sky sm" data-tdone="${r.k.id}">✓ Done</button><button class="btn hotb sm" data-tfail="${r.k.id}">✗ Not done</button>`;
     return '';
@@ -1001,8 +1028,8 @@ function renderOrders() {
   const tst = t => t.status === 'onroute' ? '<span class="b wy">With rider</span>' : '<span class="b rd">To take</span>';
   const tdate = t => t.due_day ? (t.due_day === todayPK() ? 'Today' : new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })) : '';
   const tcol = t => t.collect && t.collect !== 'none' ? (t.collect_amount ? rs(t.collect_amount) : t.collect) : '—';
-  const taskTr = t => `<tr class="z-task"><td><span class="co cof co-Task">Rider task</span></td><td class="no">T-${t.id}</td><td class="meta">${tdate(t)}</td><td class="cu"><b>${esc(t.title)}</b>${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}</td><td class="n">${tcol(t)}</td><td>${TK[t.kind] || ''}</td><td class="grow">${tst(t)}</td><td class="meta">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td><span class="b m">🛵 Rider</span></td><td></td></tr>`;
-  const taskCardM = t => `<div class="omc z-task"><div class="omc-1"><b>T-${t.id}</b><span class="co cof co-Task">Rider task</span><span class="sp"></span><b>${tcol(t)}</b></div><div class="omc-2"><b>${esc(t.title)}</b></div><div class="omc-3">${TK[t.kind] || ''}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''} · ${tdate(t)}</div>${t.details ? `<div class="omc-3">📝 ${esc(t.details)}</div>` : ''}<div class="omc-4">${tst(t)}</div></div>`;
+  const taskTr = t => `<tr class="z-task"><td><span class="co cof co-Task">Rider task</span></td><td class="no">T-${t.id}</td><td class="meta">${tdate(t)}</td><td class="cu"><b>${esc(t.title)}</b>${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}</td><td class="n">${tcol(t)}</td><td>${TK[t.kind] || ''}</td><td class="grow">${tst(t)} <button class="linkb" data-mvtask="${t.id}">📅 Move day</button></td><td class="meta">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td><span class="b m">🛵 Rider</span></td><td></td></tr>`;
+  const taskCardM = t => `<div class="omc z-task"><div class="omc-1"><b>T-${t.id}</b><span class="co cof co-Task">Rider task</span><span class="sp"></span><b>${tcol(t)}</b></div><div class="omc-2"><b>${esc(t.title)}</b></div><div class="omc-3">${TK[t.kind] || ''}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''} · ${tdate(t)}</div>${t.details ? `<div class="omc-3">📝 ${esc(t.details)}</div>` : ''}<div class="omc-4">${tst(t)}<span class="sp"></span><button class="linkb" data-mvtask="${t.id}">📅 Move day</button></div></div>`;
   return `<div class="ohead"><h2>Orders</h2><span class="sp"></span><button class="btn ghost" data-holdr>Hold reasons</button><button class="btn sky" data-add>+ New order</button></div>
   <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show handed over' : '✓ Hide handed over'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
   <div class="otiles">${OTILES.map(([k, n]) => `<button class="tile${tcls[k] || ''}${otile === k ? ' on' : ''}" data-otile="${k}"><small>${n}</small><b>${orders.filter(o => inZn(o, ozone) && inTile(o, k)).length}</b></button>`).join('')}</div>
@@ -1252,6 +1279,7 @@ async function detail(o) {
   ${RIDER_RT.includes(o.route) && ['dispatched', 'delivered'].includes(o.stage) ? `<div class="mks" style="margin:-4px 0 8px">${marks(o)}</div>` : ''}
   <div class="row"><span class="pill">${CH[o.channel] || o.channel}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}${track(o)}${isAdmin() ? `<span class="sp amt">${amt(o)}</span>` : ''}</div>
   ${isAdmin() ? priceBox(o) : ''}
+  ${isAdmin() && RIDER_RT.includes(o.route) && !['delivered', 'cancelled', 'returned'].includes(o.stage) ? `<div class="row" style="margin:6px 0">${o.deliver_on && o.deliver_on > todayPK() ? `<span class="pill st">📅 Delivery on ${new Date(o.deliver_on + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' })}</span>` : ''}<span class="sp"></span><button class="btn ghost sm" data-mvday="${o.id}">📅 Move to another day</button></div>` : ''}
   <p class="meta" style="margin:8px 0 0">${isAdmin() ? (o.cod ? 'COD' : 'Online') + ' · ' : ''}${esc(o.city)}${o.phone ? ' · <a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a>' : ''}${o.address ? '<br>' + esc(o.address) : ''}<br><span style="white-space:pre-line">${esc(o.items)}</span>
   ${o.route ? `<br>Route: ${RT[o.route]}${o.courier_service ? ' · ' + esc(o.courier_service) : ''}${o.courier_discount ? ' · discounted' : ''}${isAdmin() && o.tracking ? ' · Tracking: ' + esc(o.tracking) : ''}${isAdmin() && o.ship_charge ? ' · charges ' + rs(o.ship_charge) : ''}` : ''}
   ${o.pay_method && isAdmin() ? `<br>Payment on delivery: ${PAY[o.pay_method]}${o.collected ? ' ' + rs(o.collected) : ''}` : ''}</p>
@@ -1567,6 +1595,13 @@ document.addEventListener('click', async e => {
     t.disabled = true; const vc = await uploadAll('vc', 'voice');
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
+  else if (d.rrepcopy !== undefined) { try { await navigator.clipboard.writeText(rrepText); toast('Day report copied'); } catch { open(`<h3>Day report</h3><textarea class="cpta" rows="16">${esc(rrepText)}</textarea>${back}`); } }
+  else if (d.addtround) { t.disabled = true; await rpc('add_task_to_round', { p_task: Number(d.addtround) }, 'Added to this round'); }
+  else if (d.mvday || d.mvtask) { const tm = new Date(Date.now() + 864e5 + 5 * 36e5).toISOString().slice(0, 10), nm = d.mvday ? (o => shortNo(o) + ' · ' + esc(o.customer))(find(d.mvday)) : esc(findT(d.mvtask).title);
+    open(`<h3>Move to another day</h3><p class="meta">${nm}</p><label class="field">Day<input type="date" id="mvd" value="${tm}" min="${todayPK()}"></label><label class="field">Why? (optional)<input type="text" id="mvn" placeholder="e.g. customer asked for tomorrow"></label>
+      <div class="acts"><button class="btn sky" data-savemv="1" ${d.mvday ? `data-o="${d.mvday}"` : `data-t="${d.mvtask}"`}>Move</button>${back}</div>`); }
+  else if (d.savemv) { const dv = $('mvd').value; if (!dv) return toast('Choose the day'); t.disabled = true;
+    await rpc('move_to_day', { p_order: d.o ? Number(d.o) : null, p_task: d.t ? Number(d.t) : null, p_day: dv, p_note: $('mvn').value.trim() }, 'Moved'); }
   else if (d.addround) { t.disabled = true; await rpc('add_to_round', { p_order: Number(d.addround) }, 'Added to this round'); }
   else if (d.setcol) { const o = find(d.setcol); open(`<h3>${shortNo(o)} · amount to collect</h3><p class="meta">Order total ${rs(o.amount)}${o.price_cod ? ' · COD fee ' + rs(o.price_cod) : ''}</p>
       <label class="field">Rider should collect (Rs)<input type="number" id="colv" inputmode="numeric" value="${dueAmt(o)}"></label>
