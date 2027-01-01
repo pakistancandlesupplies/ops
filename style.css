@@ -653,3 +653,23 @@ img.thumb,video.thumb{cursor:zoom-in}
 .pbr.disc b{color:#15803d}.pbr.tot{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:15px}.pbr.tot b{font-weight:700}
 .warnt{color:#b45309;margin:4px 0 0}
 .pbr.tot2{font-size:15px;color:#1d4ed8}.pbr.tot2 b{font-weight:700}
+
+.src-t{background:#ede9fe;color:#5b21b6}
+.elist{display:flex;flex-direction:column;gap:8px}
+.erow{position:relative;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--zb,#cbd5e1);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:4px 8px}
+.erow.z-khi{--zb:#3b82f6}.erow.z-cod{--zb:#f59e0b}.erow.z-onl{--zb:#8b5cf6}.erow.etask{--zb:#8b5cf6;background:#faf7ff}
+.erow.pk{outline:2px solid #0ea5e9;background:#f0f9ff}
+.erow .mr-i{all:unset;display:flex;flex-direction:column;gap:3px;cursor:pointer;min-width:0}
+.erow .mr-1{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:15px}.erow .mr-c{font-weight:600}
+.erow .mr-2{font-size:13px;color:var(--mute)}.erow .mr-2 b{color:var(--ink)}
+.er-r{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.er-c,.er-a{grid-column:1/-1}.er-a{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.er-a .btn{flex:1;min-height:42px}
+.eround{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;padding:10px 12px;margin:8px 0}
+.estart{position:sticky;bottom:8px;display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 6px 20px #0002;margin-top:12px;z-index:5}
+.estart .btn.sky{flex:1;min-height:52px;font-size:16px}
+
+.erow .mr-2{white-space:normal;overflow:visible;text-overflow:clip}
+.erow .mr-1 b,.erow .mr-c{white-space:normal}
+.erow .ob{display:inline-block;padding:3px 8px;border-radius:999px;font:600 12px Outfit,sans-serif;white-space:nowrap}
+.erow .ob-rd{background:#fee2e2;color:#991b1b}.erow .ob-wy{background:#fef3c7;color:#92400e}.erow .ob-dv{background:#dcfce7;color:#166534}
+.erow .ob-hd{background:#ffedd5;color:#9a3412}.erow .ob-w{background:#e2e8f0;color:#334155}

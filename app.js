@@ -588,6 +588,80 @@ const areaBtn = o => `<button class="areab${o.area ? '' : ' none'}" data-setarea
 const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not set'));
 // marks for the report: contacted · checked · delivered
 const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_asked ? 'y' : o.check_asked === false ? 'n' : ''}">Asked</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
+
+// Rider "My day" — one simple list (Shopify style): deliveries + tasks together
+let rtile = 'all';
+function renderRiderEasy() {
+  const { arrived, open } = tripState();
+  const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
+  const failedRefs = new Set(rlog.filter(l => l.kind === 'failed').map(l => l.ref));
+  const rpid = isAdmin() ? (people.find(p => /sohaib/i.test(p.name))?.id || 3) : me?.person_id;
+  const a = rpid ? att.find(x => x.person_id === rpid && x.day === todayPK()) : null;
+  const isIn = arrived || a?.check_in, isOut = !!a?.check_out, tripNo = (rlog.filter(l => l.kind === 'start_route').length || 0) + 1;
+  const mine = o => RIDER_RT.includes(o.route) && ts(o.created_at) >= ts(RIDER_FROM + 'T00:00:00+05:00') || (RIDER_RT.includes(o.route) && pkDate(o.stage_at) >= RIDER_FROM);
+  const rows = [];
+  for (const o of orders) {
+    if (!RIDER_RT.includes(o.route) || !mine(o)) continue;
+    let st = null;
+    if (o.stage === 'ready' && !o.blocked && o.slip_on) st = 'take';
+    else if (['new', 'printed', 'packed', 'ready'].includes(o.stage) && !o.blocked) st = 'coming';
+    else if (o.stage === 'dispatched' && o.blocked) st = 'fail';
+    else if (o.stage === 'dispatched' && !handed.has('O:' + o.id)) st = 'with';
+    else if (o.stage === 'delivered' && today(o.delivered_at || o.stage_at)) st = 'done';
+    if (st) rows.push({ t: 'o', o, st, sq: o.round_seq || 99 });
+  }
+  for (const t of tasks) {
+    let st = null;
+    if (t.status === 'open' && t.due_day <= todayPK()) st = 'take';
+    else if (t.status === 'open') st = 'later';
+    else if (t.status === 'onroute') st = 'with';
+    else if (t.status === 'done' && today(t.done_at)) st = 'done';
+    else if (t.status === 'failed' && today(t.done_at)) st = 'fail';
+    if (st) rows.push({ t: 't', k: t, st, sq: 99 });
+  }
+  const T = [['all', 'All today'], ['take', 'To take'], ['with', 'With me'], ['done', 'Done'], ['fail', 'Not done'], ['coming', 'Being packed']];
+  const cnt = k => k === 'all' ? rows.filter(r => r.st !== 'later').length : rows.filter(r => r.st === k).length;
+  const ORD = { with: 0, take: 1, coming: 2, fail: 3, done: 4, later: 5 };
+  const list = rows.filter(r => rtile === 'all' ? r.st !== 'later' : r.st === rtile).sort((x, y) => ORD[x.st] - ORD[y.st] || x.sq - y.sq || (y.t === 'o' && y.o.urgent) - (x.t === 'o' && x.o.urgent));
+  const picked = r => rplan && (r.t === 'o' ? rplan.ids.includes(r.o.id) : rplan.tids.includes(r.k.id));
+  const SLB = { take: ['rd', 'To take'], with: ['wy', 'With me'], done: ['dv', 'Done'], fail: ['hd', 'Not done'], coming: ['w', 'Being packed'], later: ['w', 'Later'] };
+  const from = r => r.t === 't' ? '<span class="src src-t">Task</span>' : fromTag(r.o);
+  const act = r => {
+    if (isAdmin()) return '';
+    if (r.st === 'take' && !open) { const on = picked(r), n = on && r.t === 'o' ? rplan.ids.indexOf(r.o.id) + 1 : ''; return `<button class="btn ${on ? 'sky' : 'ghost'} sm" ${r.t === 'o' ? `data-etake="${r.o.id}"` : `data-etaket="${r.k.id}"`}>${on ? '✓ Taking' + (n ? ' · stop ' + n : '') : '＋ Take'}</button>`; }
+    if (r.st === 'take' && open && r.t === 'o') return `<button class="btn ghost sm" data-addround="${r.o.id}">＋ Add to round</button>`;
+    if (r.st === 'with' && r.t === 'o') return selfDel(r.o) ? `<button class="btn sky sm" data-rdel="${r.o.id}">✓ Delivered</button><button class="btn hotb sm" data-rfail="${r.o.id}">✗ Not delivered</button>` : `<button class="btn sky sm" data-rhand="${r.o.id}">✓ Handed over</button><button class="btn hotb sm" data-rfail="${r.o.id}">✗ Not</button>`;
+    if (r.st === 'with' && r.t === 't') return `<button class="btn sky sm" data-tdone="${r.k.id}">✓ Done</button><button class="btn hotb sm" data-tfail="${r.k.id}">✗ Not done</button>`;
+    return '';
+  };
+  const row = r => {
+    const b = SLB[r.st];
+    if (r.t === 'o') { const o = r.o;
+      return `<div class="erow ${zoneCls(o)}${picked(r) ? ' pk' : ''}"><button class="mr-i" data-open="${o.id}"><span class="mr-1">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}${from(r)}<b>${shortNo(o)}</b><span class="mr-c">${esc(o.customer)}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}</span>
+        <span class="mr-2">${o.area ? '📍 ' + esc(o.area) : '📍 area not set'} · ${RTI[o.route] || ''} · ${o.cod ? '<b>Collect ' + rs(o.amount) + '</b>' : 'No payment'}</span>${o.instructions ? `<span class="mr-2">📝 ${esc(o.instructions)}</span>` : ''}</button>
+        <div class="er-r"><span class="ob ob-${b[0]}">${b[1]}</span>${readyAt(o)}</div>
+        ${r.st === 'with' && selfDel(o) && !isAdmin() ? `<div class="er-c">${contactRow(o)}</div>` : ''}${act(r) ? `<div class="er-a">${act(r)}${r.st === 'with' ? `<button class="btn ghost sm" data-rnote="${o.id}">🎤</button>` : ''}</div>` : ''}</div>`; }
+    const t = r.k;
+    return `<div class="erow etask${picked(r) ? ' pk' : ''}"><div class="mr-i"><span class="mr-1">${from(r)}<b>${esc(t.title)}</b>${t.urgent ? '<span class="pill urg">URGENT</span>' : ''}</span>
+      <span class="mr-2">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.collect && t.collect !== 'none' ? ` · <b>Collect ${t.collect_amount ? rs(t.collect_amount) : t.collect}</b>` : ''}</span>${t.details ? `<span class="mr-2">📝 ${esc(t.details)}</span>` : ''}${t.phone ? `<span class="mr-2">📞 <a href="tel:${esc(t.phone)}">${esc(t.phone)}</a></span>` : ''}</div>
+      <div class="er-r"><span class="ob ob-${b[0]}">${b[1]}</span></div>${act(r) ? `<div class="er-a">${act(r)}</div>` : ''}</div>`;
+  };
+  const timeLine = `<div class="clockc rclock"><div><b>${isAdmin() ? 'Sohaib today' : 'My time today'}</b><span class="meta">${a?.check_in ? 'In ' + hm(a.check_in) : 'Not In yet'}${isOut ? ' · Out ' + hm(a.check_out) : ''}</span></div>
+    ${isAdmin() ? `<span class="pill ${isOut ? 'ok' : isIn ? 'st' : 'cod'}">${isOut ? 'Out' : isIn ? 'In' : 'Not In'}</span>` : isOut ? '<span class="pill ok">Done for today</span>' : !isIn ? '<button class="btn sky" data-arrive>In</button>' : open ? '<span class="pill st">On round</span>' : '<button class="btn hotb" data-riderout>Out</button>'}</div>`;
+  const nPick = rplan ? rplan.ids.length + rplan.tids.length : 0;
+  const roundBar = open ? `<div class="eround"><b>🛵 Round ${open.trip} on the road</b><span class="meta">left ${hm(open.created_at)}</span><span class="sp"></span>${isAdmin() ? '' : '<button class="btn sm" data-endroute>Back at workshop</button>'}</div>` : '';
+  const startBar = !isAdmin() && !open && nPick ? `<div class="estart"><button class="btn ghost sm" data-planx>Clear</button><button class="btn sky" data-startgo>Start round ${tripNo} · ${rplan.ids.length} parcel${rplan.ids.length === 1 ? '' : 's'}${rplan.tids.length ? ' + ' + rplan.tids.length + ' task' + (rplan.tids.length === 1 ? '' : 's') : ''}</button></div>` : '';
+  const later = rows.filter(r => r.st === 'later');
+  return `${timeLine}${roundBar}
+  <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rtile === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rtile="${k}"><small>${nm}</small><b>${cnt(k)}</b></button>`).join('')}</div>
+  ${!isAdmin() && !open && cnt('take') ? `<p class="sub" style="margin:2px 0 8px">Tap <b>＋ Take</b> on what you are taking, in the order you will go. Then <b>Start round</b>.</p>` : ''}
+  <div class="elist">${list.map(row).join('') || '<div class="empty">Nothing here</div>'}</div>
+  ${later.length && rtile === 'all' ? `<h3 style="margin-top:16px">Coming days <span class="meta">${later.length}</span></h3><div class="elist">${later.map(row).join('')}</div>` : ''}
+  <details class="rmore"><summary>💰 My cash · ${rs(cd.closing)}</summary>${cashSummary()}
+  ${isAdmin() ? '' : `<div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
+  <a class="btn wide wa" style="text-decoration:none;display:grid;place-items:center;margin:6px 0 12px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(cashReport())}">💬 Send today's cash report on WhatsApp</a>`}
+  ${cashRows(false)}</details>${startBar}`;
+}
 function renderRider() {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
@@ -965,8 +1039,8 @@ function render() {
     : [['parcels', 'My day'], ['rdash', 'Dashboard'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
-  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['today', 'Day'], ['dash', 'Orders'], ['screen', "Sohaib's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'today' ? renderRiderToday() : rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRider()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
-    : sec === 'rdash' ? renderRiderDash() : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRider();
+  const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['today', 'Day'], ['dash', 'Orders'], ['screen', "Sohaib's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'today' ? renderRiderToday() : rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRiderEasy()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
+    : sec === 'rdash' ? renderRiderDash() : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRiderEasy();
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
   document.body.classList.toggle('wide', sec === 'orders' || sec === 'parcels' || sec === 'timeline' || sec === 'photos');
@@ -1475,6 +1549,9 @@ document.addEventListener('click', async e => {
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
   else if (d.addround) { t.disabled = true; await rpc('add_to_round', { p_order: Number(d.addround) }, 'Added to this round'); }
+  else if (d.rtile) { rtile = d.rtile; render(); }
+  else if (d.etake) { rplan = rplan || { ids: [], tids: [] }; const id = Number(d.etake), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); if (!rplan.ids.length && !rplan.tids.length) rplan = null; render(); }
+  else if (d.etaket) { rplan = rplan || { ids: [], tids: [] }; const id = Number(d.etaket), i = rplan.tids.indexOf(id); i >= 0 ? rplan.tids.splice(i, 1) : rplan.tids.push(id); if (!rplan.ids.length && !rplan.tids.length) rplan = null; render(); }
   else if (d.planr !== undefined) { rplan = { ids: [], tids: [] }; render(); }
   else if (d.planx !== undefined) { rplan = null; render(); }
   else if (d.rsel) { const id = Number(d.rsel), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); render(); }
