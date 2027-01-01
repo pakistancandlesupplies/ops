@@ -146,7 +146,7 @@ async function load() {
   const recent = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 19) + 'Z';
   const q = {
     pp: sb.from('people').select('*').eq('active', true).order('sort'),
-    aa: sb.from('attendance').select('*').gte('day', todayPK().slice(0, 8) + '01'),
+    aa: sb.from('attendance').select('*').gte('day', amon + '-01'),
     pc: sb.from('petty_cash').select('*').order('created_at', { ascending: false }).limit(1000),
     hr: sb.from('hold_reasons').select('*').eq('active', true).order('sort').order('label'),
     tk: sb.from('rider_tasks').select('*').or(`status.in.(open,onroute),done_at.gte.${recent}`).order('created_at', { ascending: false }).limit(300)
@@ -709,11 +709,16 @@ const fmtM = m => m ? `${Math.floor(m / 60) ? Math.floor(m / 60) + 'h ' : ''}${m
 const duty = pid => { const p = people.find(x => x.id === pid) || {}; return { min: p.duty_min || SHIFT_MIN, max: p.duty_max || SHIFT_MIN, from: p.duty_from || '9:00 am', to: p.duty_to || '7:00 pm' }; };
 const dutyTxt = pid => { const d = duty(pid); return `Duty ${d.from} – ${d.to}` + (d.min === d.max ? ` (${d.min / 60} hours)` : ` · less than ${d.min / 60} h = less time, more than ${d.max / 60} h = overtime`); };
 const shiftOf = (a, pid) => { if (!a?.check_in || !a?.check_out) return null; const d = duty(pid ?? a.person_id), w = Math.round((ts(a.check_out) - ts(a.check_in)) / 6e4); return { w, less: Math.max(0, d.min - w), over: Math.max(0, w - d.max) }; };
+let amon = todayPK().slice(0, 7);
+const monNext = m => { const [y, mm] = m.split('-').map(Number); return mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`; };
+const monPrev = m => { const [y, mm] = m.split('-').map(Number); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, '0')}`; };
+const monName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-PK', { month: 'long', year: 'numeric' });
+const monNav = () => `<div class="rdnav"><button class="btn ghost" data-amon="${monPrev(amon)}">‹ ${monName(monPrev(amon)).split(' ')[0]}</button><b>${monName(amon)}</b>${amon < todayPK().slice(0, 7) ? `<button class="btn ghost" data-amon="${monNext(amon)}">${monName(monNext(amon)).split(' ')[0]} ›</button>` : '<span></span>'}</div>`;
 function monthTable(pid) {
-  const recs = att.filter(a => a.person_id === pid);
-  if (!recs.length) return '<div class="empty">No days yet this month</div>';
+  const recs = att.filter(a => a.person_id === pid && a.day.startsWith(amon));
+  if (!recs.length) return '<div class="empty">No days in this month</div>';
   // every day from the first record to today; Sunday = holiday, counted as a full day
-  const first = recs.map(a => a.day).sort()[0], last = todayPK(), days = [];
+  const cur = amon === todayPK().slice(0, 7), first = recs.map(a => a.day).sort()[0], last = cur ? todayPK() : new Date(Date.UTC(+amon.slice(0, 4), +amon.slice(5, 7), 0)).toISOString().slice(0, 10), days = [];
   for (let d = new Date(first + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= last; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
   let tw = 0, tl = 0, to = 0, nd = 0, ns = 0;
   const dl = d => new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short', weekday: 'short' });
@@ -739,7 +744,7 @@ function renderAttendance() {
   if (!isAdmin()) {
     return `<section><h2>My time</h2><p class="sub">Tap In when you arrive and Out when you leave. The time is saved by itself.</p>
     ${me?.person_id ? myClock() : '<div class="empty">Your account is not linked yet — ask Rameez</div>'}
-    ${me?.person_id ? `<h3 style="margin-top:18px">This month</h3><p class="sub">${dutyTxt(me.person_id)}</p>${monthTable(me.person_id)}` : ''}</section>`;
+    ${me?.person_id ? `<h3 style="margin-top:18px">Month</h3>${monNav()}<p class="sub">${dutyTxt(me.person_id)}</p>${monthTable(me.person_id)}` : ''}</section>`;
   }
   const day = todayPK();
   const row = pid => att.find(a => a.person_id === pid && a.day === day);
@@ -750,7 +755,7 @@ function renderAttendance() {
   if (isAdmin()) {
     const days = [...new Set(att.map(a => a.day))].sort().reverse();
     const hrs = a => a?.check_in && a?.check_out ? ((ts(a.check_out) - ts(a.check_in)) / 36e5).toFixed(1) + 'h' : '';
-    month = `<h2 style="margin-top:24px">This month</h2>${people.map(p => `<h3 style="margin-top:14px">${esc(p.name)}</h3><p class="sub">${dutyTxt(p.id)}</p>${monthTable(p.id)}`).join('')}
+    month = `<h2 style="margin-top:24px">Month</h2>${monNav()}${people.map(p => `<h3 style="margin-top:14px">${esc(p.name)}</h3><p class="sub">${dutyTxt(p.id)}</p>${monthTable(p.id)}`).join('')}
     <div class="acts" style="margin-top:12px"><button class="btn ghost" data-addperson>+ Add person</button></div>`;
   }
   return `<section><h2>Today's attendance</h2><p class="sub">Tap when someone arrives and when they leave. Time is saved automatically.</p><div class="list">${list || '<div class="empty">No people added</div>'}</div>${month}</section>`;
@@ -1241,6 +1246,7 @@ document.addEventListener('click', async e => {
   else if (d.phz) { ph.z = d.phz; render(); }
   else if (d.phday) { ph.day = d.phday; ph.rows = null; render(); }
   else if (d.rscr) { rscr = d.rscr; if (rscr === 'report') rview = 'day'; render(); }
+  else if (d.amon) { amon = d.amon; load(); }
   else if (d.rdgo) { const t = new Date(rday + 'T12:00:00+05:00'); t.setDate(t.getDate() + Number(d.rdgo)); const n = t.toISOString().slice(0, 10); rday = n > todayPK() ? todayPK() : n; rview = 'day'; load(); }
   else if (d.rdt) { rdt = d.rdt; render(); }
   else if (d.rhide !== undefined) { rhide = !rhide; try { localStorage.setItem('rhide', rhide ? '1' : '0'); } catch (_) {} render(); }
