@@ -1141,7 +1141,7 @@ function priceBox(o) {
   const it = Number(o.price_items), sh = Number(o.price_ship || 0), cf = Number(o.price_cod || 0), ds = Number(o.price_disc || 0), tot = it + sh + cf - ds;
   const row = (k, v, c = '') => `<div class="pbr ${c}"><span>${k}</span><b>${v}</b></div>`;
   const diff = o.route !== 'leopards' && Math.abs(tot - Number(o.amount || 0)) >= 1;
-  return `<div class="pbox">${row('Products', r(it))}${row('Delivery charge', sh ? r(sh) : 'Free')}${cf ? row('COD fee', r(cf)) : ''}${ds ? row('Discount', '− ' + r(ds), 'disc') : ''}${row('Total (Shopify)', r(tot), 'tot')}${diff ? `<p class="meta warnt">App amount is ${r(o.amount)} — different from Shopify</p>` : ''}</div>`;
+  return `<div class="pbox">${row('Products', r(it))}${row('Delivery charge', sh ? r(sh) : 'Free')}${cf ? row('COD fee', r(cf)) : ''}${ds ? row('Discount', '− ' + r(ds), 'disc') : ''}${row('Total (Shopify)', r(tot), 'tot')}${cf && (RIDER_RT.includes(o.route) || /karachi/i.test(o.city || '')) ? row('Total without COD fee', r(tot - cf), 'tot2') : ''}${diff ? `<p class="meta warnt">App amount is ${r(o.amount)} — different from Shopify</p>` : ''}</div>`;
 }
 async function detail(o) {
   open(`<h3>${esc(o.code)} · ${esc(o.customer)}</h3><p class="meta">Loading history…</p>`);

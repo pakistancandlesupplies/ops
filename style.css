@@ -652,3 +652,4 @@ img.thumb,video.thumb{cursor:zoom-in}
 .pbr{display:flex;justify-content:space-between;padding:3px 0;font-size:14px}.pbr b{font-weight:600}
 .pbr.disc b{color:#15803d}.pbr.tot{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:15px}.pbr.tot b{font-weight:700}
 .warnt{color:#b45309;margin:4px 0 0}
+.pbr.tot2{font-size:15px;color:#1d4ed8}.pbr.tot2 b{font-weight:700}
