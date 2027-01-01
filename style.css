@@ -673,3 +673,4 @@ img.thumb,video.thumb{cursor:zoom-in}
 .erow .ob{display:inline-block;padding:3px 8px;border-radius:999px;font:600 12px Outfit,sans-serif;white-space:nowrap}
 .erow .ob-rd{background:#fee2e2;color:#991b1b}.erow .ob-wy{background:#fef3c7;color:#92400e}.erow .ob-dv{background:#dcfce7;color:#166534}
 .erow .ob-hd{background:#ffedd5;color:#9a3412}.erow .ob-w{background:#e2e8f0;color:#334155}
+.otasks{margin:10px 0}.otasks>summary{cursor:pointer;padding:8px 0}

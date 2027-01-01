@@ -590,7 +590,7 @@ const areaOf = o => o.area || (KHIc(o) ? 'Area not set' : (o.city || 'Area not s
 const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><span class="mk ${o.check_asked ? 'y' : o.check_asked === false ? 'n' : ''}">Asked</span><span class="mk ${o.check_ok ? 'y' : o.check_ok === false ? 'n' : ''}">Check</span><span class="mk ${o.stage === 'delivered' ? 'y' : ''}">Delivered</span>${o.cond === 'complaint' ? '<span class="mk n">Complaint</span>' : ''}`;
 
 // Rider "My day" — one simple list (Shopify style): deliveries + tasks together
-let rtile = 'all';
+let rtile = 'all', rhd = (() => { try { return localStorage.getItem('rhd') === '1'; } catch (_) { return false; } })();
 function renderRiderEasy() {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
@@ -622,7 +622,7 @@ function renderRiderEasy() {
   const T = [['all', 'All today'], ['take', 'To take'], ['with', 'With me'], ['done', 'Done'], ['fail', 'Not done'], ['coming', 'Being packed']];
   const cnt = k => k === 'all' ? rows.filter(r => r.st !== 'later').length : rows.filter(r => r.st === k).length;
   const ORD = { with: 0, take: 1, coming: 2, fail: 3, done: 4, later: 5 };
-  const list = rows.filter(r => rtile === 'all' ? r.st !== 'later' : r.st === rtile).sort((x, y) => ORD[x.st] - ORD[y.st] || x.sq - y.sq || (y.t === 'o' && y.o.urgent) - (x.t === 'o' && x.o.urgent));
+  const list = rows.filter(r => rtile === 'all' ? r.st !== 'later' && !(rhd && r.st === 'done') : r.st === rtile).sort((x, y) => ORD[x.st] - ORD[y.st] || x.sq - y.sq || (y.t === 'o' && y.o.urgent) - (x.t === 'o' && x.o.urgent));
   const picked = r => rplan && (r.t === 'o' ? rplan.ids.includes(r.o.id) : rplan.tids.includes(r.k.id));
   const SLB = { take: ['rd', 'To take'], with: ['wy', 'With me'], done: ['dv', 'Done'], fail: ['hd', 'Not done'], coming: ['w', 'Being packed'], later: ['w', 'Later'] };
   const from = r => r.t === 't' ? '<span class="src src-t">Task</span>' : fromTag(r.o);
@@ -654,6 +654,7 @@ function renderRiderEasy() {
   const later = rows.filter(r => r.st === 'later');
   return `${timeLine}${roundBar}
   <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rtile === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rtile="${k}"><small>${nm}</small><b>${cnt(k)}</b></button>`).join('')}</div>
+  <div class="zbtns"><button class="zb hidet${rhd ? ' on' : ''}" data-rhd>${rhd ? '✓ ' : ''}Hide done</button></div>
   ${!isAdmin() && !open && cnt('take') ? `<p class="sub" style="margin:2px 0 8px">Tap <b>＋ Take</b> on what you are taking, in the order you will go. Then <b>Start round</b>.</p>` : ''}
   <div class="elist">${list.map(row).join('') || '<div class="empty">Nothing here</div>'}</div>
   ${later.length && rtile === 'all' ? `<h3 style="margin-top:16px">Coming days <span class="meta">${later.length}</span></h3><div class="elist">${later.map(row).join('')}</div>` : ''}
@@ -1000,6 +1001,12 @@ function renderOrders() {
   <div class="otiles">${OTILES.map(([k, n]) => `<button class="tile${tcls[k] || ''}${otile === k ? ' on' : ''}" data-otile="${k}"><small>${n}</small><b>${orders.filter(o => inZn(o, ozone) && inTile(o, k)).length}</b></button>`).join('')}</div>
   <div class="ochips"><span>Open orders:</span>${Object.keys(RTI).map(k => { const c = live.filter(o => o.route === k).length; return c || of.rt === k ? chip('ofrt', k, RTI[k], c, of.rt === k) : ''; }).join('')}
     <i></i>${Object.keys(CHN).map(k => { const c = live.filter(o => o.channel === k).length; return c || of.ch === k ? chip('ofch', k, CHN[k], c, of.ch === k) : ''; }).join('')}</div>
+  ${(() => { const ot = tasks.filter(t => ['open', 'onroute'].includes(t.status)).sort((a, b) => (a.due_day || '').localeCompare(b.due_day || '') || b.urgent - a.urgent);
+    if (!ot.length) return '';
+    const TST = { open: ['rd', 'To take'], onroute: ['wy', 'With rider'] };
+    return `<details class="otasks" open><summary><b>🛵 Rider tasks</b> <span class="meta">${ot.length} open</span></summary><div class="elist">${ot.map(t => `<div class="erow etask"><div class="mr-i"><span class="mr-1"><span class="src src-t">Task</span><b>${esc(t.title)}</b>${t.urgent ? '<span class="pill urg">URGENT</span>' : ''}</span>
+      <span class="mr-2">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.due_day && t.due_day !== todayPK() ? ' · ' + (t.due_day < todayPK() ? 'from ' : 'for ') + new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' }) : ''}</span>${t.details ? `<span class="mr-2">📝 ${esc(t.details)}</span>` : ''}</div>
+      <div class="er-r"><span class="ob ob-${TST[t.status][0]}">${TST[t.status][1]}</span></div></div>`).join('')}</div></details>`; })()}
   <div class="obox">
     <div class="otools"><input type="search" id="oq" placeholder="Search order #, name, phone, city, tracking…" value="${esc(of.q)}" aria-label="Search orders">
       ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
@@ -1550,6 +1557,7 @@ document.addEventListener('click', async e => {
     toast('Note saved'); close(); }
   else if (d.addround) { t.disabled = true; await rpc('add_to_round', { p_order: Number(d.addround) }, 'Added to this round'); }
   else if (d.rtile) { rtile = d.rtile; render(); }
+  else if (d.rhd !== undefined) { rhd = !rhd; try { localStorage.setItem('rhd', rhd ? '1' : '0'); } catch (_) {} render(); }
   else if (d.etake) { rplan = rplan || { ids: [], tids: [] }; const id = Number(d.etake), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); if (!rplan.ids.length && !rplan.tids.length) rplan = null; render(); }
   else if (d.etaket) { rplan = rplan || { ids: [], tids: [] }; const id = Number(d.etaket), i = rplan.tids.indexOf(id); i >= 0 ? rplan.tids.splice(i, 1) : rplan.tids.push(id); if (!rplan.ids.length && !rplan.tids.length) rplan = null; render(); }
   else if (d.planr !== undefined) { rplan = { ids: [], tids: [] }; render(); }
