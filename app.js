@@ -35,6 +35,8 @@ const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60
 const clock = v => new Date(v).toLocaleString('en-PK', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const rs = n => 'Rs ' + Number(n || 0).toLocaleString('en-PK');
 const amt = o => Number(o.amount) > 0 ? rs(o.amount) : '<span class="warn">Amount pending</span>';
+const listAmt = o => { if (!(Number(o.amount) > 0)) return '<span class="mute">—</span>'; const d = typeof dueAmt === 'function' && o.cod ? dueAmt(o) : Number(o.amount);
+  return Math.abs(d - Number(o.amount)) >= 1 ? `<b>${rs(d)}</b><div class="meta" style="font-size:11px">of ${rs(o.amount)}</div>` : rs(o.amount); };
 const pkDate = v => new Date(v).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
 const todayPK = () => pkDate(Date.now());
 const dayLabel = d => d === todayPK() ? 'Today' : new Date(d + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -745,7 +747,7 @@ function renderRider() {
   const tripNo = (rlog.filter(l => l.kind === 'start_route').length || 0) + 1;
   const byArea = {}; take.forEach(o => (byArea[areaOf(o)] = byArea[areaOf(o)] || []).push(o));
   const pickO = o => `<div class="rpick${o.urgent ? ' urg' : ''}"><label class="opt"><input type="checkbox" class="pick" data-o="${o.id}" checked><span>${fromTag(o)} <b>${shortNo(o)} · ${esc(o.customer)}</b>${o.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br>
-    <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(o.amount) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label><div style="padding:0 0 6px 34px">${areaBtn(o)}</div>${selfDel(o) ? contactRow(o) : ''}</div>`;
+    <span class="meta">${RTI[o.route] || RT[o.route]} · ${o.cod ? 'COD ' + rs(dueAmt(o)) : 'Online'}${o.address ? ' · ' + esc(o.address) : ''}</span></span></label><div style="padding:0 0 6px 34px">${areaBtn(o)}</div>${selfDel(o) ? contactRow(o) : ''}</div>`;
   const pickT = t => `<label class="opt"><input type="checkbox" class="pick" data-t="${t.id}" checked><span><b>${esc(t.title)}</b>${t.urgent ? ' <span class="pill urg">URGENT</span>' : ''}<br><span class="meta">${TK[t.kind]}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''}${t.when_note ? ' · ' + esc(t.when_note) : ''}</span></span></label>`;
   const onCard = o => `<div class="card rcard ${zoneCls(o)}"><button style="all:unset;cursor:pointer;display:block" data-open="${o.id}"><div class="row">${o.round_seq ? `<span class="rnum on">${o.round_seq}</span>` : ''}${fromTag(o)}<b>${shortNo(o)} · ${esc(o.customer)}</b><span class="sp amt">${o.cod ? 'COD ' + rs(o.amount) : 'Online'}</span></div>
     <div class="meta">${esc(o.address || '')}${o.city ? ', ' + esc(o.city) : ''} · ${RTI[o.route] || RT[o.route]} ${readyAt(o)}</div>${o.instructions ? `<div class="meta"><b>Note:</b> ${esc(o.instructions)}</div>` : ''}</button>
@@ -1081,14 +1083,14 @@ function renderOrders() {
     <div class="otw odesk"><table class="otbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th class="n">Amount</th><th>Payment mode</th><th class="grow">Status</th><th>Tracking</th><th>Medium</th><th class="n">Items</th></tr></thead>
     <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + (o.__t ? taskTr(o.__t) : `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
       <td class="cu" title="${esc(o.customer)} · ${esc(o.city || '')}">${esc(o.customer)} · <span class="${/karachi|\bkhi\b|کراچی/i.test(o.city || '') ? 'khi' : 'ncity'}">${esc(o.city || '')}</span></td>
-      <td class="n">${Number(o.amount) > 0 ? rs(o.amount) : '<span class="mute">—</span>'}</td>
+      <td class="n">${listAmt(o)}</td>
       <td>${o.cod ? '<span class="b cod">COD</span>' : '<span class="b">Online</span>'}</td>
       <td class="grow"><div class="stw">${stepper(o)}</div></td>
       <td class="${o.tracking ? '' : 'mute'}">${o.tracking ? esc(o.tracking) : needTk(o) ? `<button class="tkadd" data-addtk="${o.id}" title="Add tracking">+ Add</button>` : '—'}</td>
       <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`)).join('') || '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>'}</tbody></table></div>
     <div class="omlist">${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); if (o.__t) return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + taskCardM(o.__t); const st = curStep(o);
       return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + `<div class="omc ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}" data-open="${o.id}">
-      <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.amount) : '—'}</b></div>
+      <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.cod ? dueAmt(o) : o.amount) : '—'}</b></div>
       <div class="omc-2">${esc(o.customer)} · ${esc(o.city || '')}</div>
       <div class="omc-3">${o.route ? RTI[o.route] : 'Medium not set'} · ${o.cod ? 'COD' : 'Online'} · ${nItems(o) || 0} items</div>
       <div class="omc-4"><span class="ost ${st[1]}">${st[0]}</span>${o.tracking ? `<span class="meta">${esc(o.tracking)}</span>` : ''}<span class="sp"></span><button class="msgb" data-cmsg="${o.id}" aria-label="Copy customer update">💬 Update</button></div></div>`; }).join('') || '<div class="empty">No orders</div>'}</div>
