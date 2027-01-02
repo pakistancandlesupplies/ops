@@ -1650,9 +1650,7 @@ document.addEventListener('click', async e => {
       <div class="acts"><button class="btn sky" data-savecol="${o.id}">Save</button>${o.collect_amt != null ? `<button class="btn ghost" data-savecol="${o.id}" data-reset="1">Back to automatic</button>` : ''}${back}</div>`); }
   else if (d.savecol) { const id = Number(d.savecol), o = find(id), v = d.reset ? null : Number($('colv').value);
     if (!d.reset && !(v >= 0)) return toast('Write the amount'); t.disabled = true;
-    const { error } = await sb.from('orders').update({ collect_amt: v }).eq('id', id); if (error) return toast(error.message);
-    await sb.from('order_events').insert({ order_id: id, kind: 'note', stage: o.stage, note: v == null ? 'Amount to collect back to automatic' : 'Amount to collect set to ' + rs(v), actor: me.id, actor_name: me.display_name });
-    toast('Saved'); close(); load(); }
+    await rpc('set_collect_amt', { p_order: id, p_amount: v }, 'Saved'); }
   else if (d.rtile) { rtile = d.rtile; render(); }
   else if (d.rhd !== undefined) { rhd = !rhd; try { localStorage.setItem('rhd', rhd ? '1' : '0'); } catch (_) {} render(); }
   else if (d.etake) { rplan = rplan || { ids: [], tids: [] }; const id = Number(d.etake), i = rplan.ids.indexOf(id); i >= 0 ? rplan.ids.splice(i, 1) : rplan.ids.push(id); if (!rplan.ids.length && !rplan.tids.length) rplan = null; render(); }
