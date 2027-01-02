@@ -624,7 +624,7 @@ const marks = o => `<span class="mk ${o.contact_at ? 'y' : ''}">Contact</span><s
 
 // Rider "My day" — one simple list (Shopify style): deliveries + tasks together
 let rtile = 'all', rhd = (() => { try { return localStorage.getItem('rhd') === '1'; } catch (_) { return false; } })();
-function renderRiderEasy() {
+function renderRiderEasy(mode = 'orders') {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
   const failedRefs = new Set(rlog.filter(l => l.kind === 'failed').map(l => l.ref));
@@ -702,18 +702,30 @@ function renderRiderEasy() {
   const startBar = !isAdmin() && !open && nPick ? `<div class="estart"><button class="btn ghost sm" data-planx>Clear</button><button class="btn sky" data-startgo>Start round ${tripNo} · ${rplan.ids.length} parcel${rplan.ids.length === 1 ? '' : 's'}${rplan.tids.length ? ' + ' + rplan.tids.length + ' task' + (rplan.tids.length === 1 ? '' : 's') : ''}</button></div>` : '';
   const later = rows.filter(r => r.st === 'later');
   const roundCard = !isAdmin() && !open && isIn && !isOut ? `<div class="eround ready"><b>🛵 Round ${tripNo}</b><span class="meta">${nPick ? `${nPick} chosen` : 'Tap ＋ Take on the parcels below'}</span><span class="sp"></span>${nPick ? '<button class="btn sky sm" data-startgo>Start round</button>' : ''}</div>` : '';
+  if (mode === 'rounds') {
+    const inR = rows.filter(r => r.st === 'with'), canTake = rows.filter(r => r.st === 'take');
+    return `${timeLine}${roundBar}${roundCard}
+    ${open ? `<h3 style="margin-top:12px">In this round <span class="meta">${inR.length}</span></h3>${rtable(inR)}
+      <h3 style="margin-top:16px">＋ Add to this round <span class="meta">${canTake.length}</span></h3>${canTake.length ? rtable(canTake) : '<div class="empty">Nothing ready to add</div>'}`
+    : !isAdmin() && isIn && !isOut ? `<h3 style="margin-top:12px">Choose for Round ${tripNo} <span class="meta">tap ＋ Take in the order you will go</span></h3>${rtable(canTake)}` : ''}
+    <h3 style="margin-top:18px">🕑 ${isAdmin() ? "Sohaib's day" : 'My day'}</h3>${renderRiderToday(true)}${startBar}`;
+  }
   return `${timeLine}${roundBar}${roundCard}
-  <details class="rmyday"${rlog.some(l => l.kind === 'start_route') ? ' open' : ''}><summary>🕑 ${isAdmin() ? "Sohaib's day" : 'My day'} · ${rlog.filter(l => l.kind === 'start_route').length} round${rlog.filter(l => l.kind === 'start_route').length === 1 ? '' : 's'}</summary>${renderRiderToday(true)}</details>
+
   <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rtile === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rtile="${k}"><small>${nm}</small><b>${cnt(k)}</b></button>`).join('')}</div>
   <div class="zbtns"><button class="zb hidet${rhd ? ' on' : ''}" data-rhd>${rhd ? '✓ ' : ''}Hide done</button></div>
   ${!isAdmin() && !open && cnt('take') ? `<p class="sub" style="margin:2px 0 8px">Tap <b>＋ Take</b> on what you are taking, in the order you will go. Then <b>Start round</b>.</p>` : ''}
   ${rtable(list)}
   ${later.length && rtile === 'all' ? `<h3 style="margin-top:16px">Coming days <span class="meta">${later.length}</span></h3>${rtable(later)}` : ''}
-  <details class="rmore"><summary>💰 My cash · ${rs(cd.closing)}</summary>${cashSummary()}
-  ${isAdmin() ? '' : `<div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
-  <a class="btn wide wa" style="text-decoration:none;display:grid;place-items:center;margin:6px 0 12px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(cashReport())}">💬 Send today's cash report on WhatsApp</a>`}
-  ${cashRows(false)}</details>${startBar}`;
+${startBar}`;
 }
+function renderRiderCash() {
+  return `<section><h2>My cash</h2>${cashSummary()}
+  <div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
+  <a class="btn wide wa" style="text-decoration:none;display:grid;place-items:center;margin:6px 0 12px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(cashReport())}">💬 Send today's cash report on WhatsApp</a>
+  ${cashRows(false)}</section>`;
+}
+
 function renderRider() {
   const { arrived, open } = tripState();
   const handed = new Set(rlog.filter(l => l.kind === 'handed').map(l => l.ref));
@@ -1099,11 +1111,11 @@ function render() {
   const navs = me.role === 'owner' ? [['krc', 'Karachi'], ['leo', 'Leopards'], ['rameez', 'Rameez'], ['more', 'More']]
     : isAdmin() ? [['orders', 'Orders'], ['timeline', 'Timeline'], ['photos', 'Photos'], ['parcels', 'Workshop'], ['rider', 'Rider'], ['leopards', 'Leopards'], ['att', 'Attendance'], ['petty', 'Petty cash'], ['krc', 'Raheel Bhai view']]
     : me.role === 'packing' ? [['parcels', 'Work'], ['tasks', 'Rider tasks'], ['petty', 'Petty cash'], ['att', 'Attendance']]
-    : [['parcels', 'My day'], ['rdash', 'Dashboard'], ['att', 'Attendance']];
+    : [['parcels', 'Orders'], ['rrounds', 'Rounds'], ['rcash', 'Cash'], ['att', 'Attendance']];
   if (!navs.some(n => n[0] === sec)) sec = navs[0][0];
   const nav = `<div class="tabs" style="margin-bottom:16px">${navs.map(([k, n]) => `<button data-sec="${k}" aria-pressed="${sec === k}">${n}</button>`).join('')}</div>`;
   const body = sec === 'orders' ? renderOrders() : sec === 'timeline' ? renderTimeline() : sec === 'photos' ? renderPhotos() : sec === 'krc' ? renderKarachi() : sec === 'leo' ? renderLeoHome() : sec === 'rameez' ? renderRameez() : sec === 'more' ? renderMore() : sec === 'att' ? renderAttendance() : sec === 'petty' ? renderPetty() : sec === 'rider' ? (`<div class="seg">${[['today', 'Day'], ['dash', 'Orders'], ['screen', "Sohaib's screen"]].map(([k, n]) => `<button data-rscr="${k}" aria-pressed="${rscr === k}">${n}</button>`).join('')}</div>` + (rscr === 'today' ? renderRiderToday() : rscr === 'dash' ? renderRiderDash() : rscr === 'screen' ? `<p class="whelp">This is Sohaib's screen — the same one he sees on his phone.</p>${renderRiderEasy()}` : renderRiderAdmin())) : sec === 'leopards' ? renderLeopardsAdmin()
-    : sec === 'rdash' ? renderRiderDash() : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRiderEasy();
+    : sec === 'rdash' ? renderRiderDash() : sec === 'rrounds' ? renderRiderEasy('rounds') : sec === 'rcash' ? renderRiderCash() : sec === 'tasks' ? renderTasksSection() : isAdmin() ? renderAdmin() : me.role === 'packing' ? renderPacking() : renderRiderEasy();
   const checked = [...document.querySelectorAll('.pick')].reduce((m, c) => (m[(c.dataset.o ? 'o' : 't') + (c.dataset.o || c.dataset.t)] = c.checked, m), {});
   const qid = document.activeElement && ['q', 'oq', 'tlq'].includes(document.activeElement.id) ? document.activeElement.id : null, q = qid ? document.activeElement.selectionStart : null;
   document.body.classList.toggle('wide', sec === 'orders' || sec === 'parcels' || sec === 'timeline' || sec === 'photos');
@@ -1594,7 +1606,7 @@ document.addEventListener('click', async e => {
       <div class="field"><span>Money received <span class="meta">— write exactly what you got</span></span></div>
       <div class="paysplit"><label class="field">💵 Cash (Rs)<input type="number" id="pcash" inputmode="numeric" placeholder="0"></label><label class="field">📲 Online (Rs)<input type="number" id="ponl" inputmode="numeric" placeholder="0"></label></div>
       <label class="field">Anything different? (optional)<input type="text" id="pnote" placeholder="e.g. customer paid less, rest tomorrow"></label>
-      ${photoField('Delivery photo')}${voiceField('Voice note: complaint or extra note (optional)')}
+      ${voiceField('Voice note: complaint or extra note (optional)')}
       <div class="acts"><button class="btn sky" data-saverdel="${o.id}">Delivered</button>${back}</div>`);
     pane.querySelectorAll('input[name=cn]').forEach(r => r.addEventListener('change', () => { $('cnf').hidden = val('cn') !== 'complaint'; })); }
   else if (d.saverdel) { const id = Number(d.saverdel), cn = val('cn'), note = $('cnt')?.value.trim() || '';
