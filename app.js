@@ -681,9 +681,9 @@ function renderRiderEasy(mode = 'orders') {
   const mvc = r => isAdmin() ? `<td>${['take', 'with', 'fail', 'coming', 'later'].includes(r.st) ? `<button class="linkb meta" ${r.t === 'o' ? `data-mvday="${r.o.id}"` : `data-mvtask="${r.k.id}"`}>📅 Move</button>` : ''}</td>` : '';
   const trow = r => { const b = SLB[r.st];
     if (r.t === 'o') { const o = r.o;
-      return `<tr class="${zoneCls(o)}${picked(r) ? ' pk' : ''}" data-open="${o.id}"><td class="rn0">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}</td><td class="no">${shortNo(o)}${o.urgent ? ' <span class="udot">●</span>' : ''}${o.instructions ? ' 📝' : ''}</td><td class="cu">${esc(o.customer)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${o.area ? esc(o.area) : '<span class="meta">—</span>'}</td><td class="n">${o.cod ? '<b>' + rs(dueAmt(o)) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td>${mvc(r)}</tr>`; }
+      return `<tr class="ch-${o.channel}${picked(r) ? ' pk' : ''}" data-open="${o.id}"><td class="rn0">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}</td><td class="no">${shortNo(o)}${o.urgent ? ' <span class="udot">●</span>' : ''}${o.instructions ? ' 📝' : ''}</td><td class="cu">${esc(o.customer)}<div><span class="chb chb-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></div></td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${o.area ? esc(o.area) : '<span class="meta">—</span>'}</td><td class="n">${o.cod ? '<b>' + rs(dueAmt(o)) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td>${mvc(r)}</tr>`; }
     const t = r.k;
-    return `<tr class="z-task${picked(r) ? ' pk' : ''}"><td></td><td class="no">T-${t.id}</td><td class="cu">${esc(t.title)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td class="n">${t.collect && t.collect !== 'none' ? '<b>' + (t.collect_amount ? rs(t.collect_amount) : t.collect) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td>${mvc(r)}</tr>`; };
+    return `<tr class="ch-Task${picked(r) ? ' pk' : ''}" data-tinfo="${t.id}"><td></td><td class="no">T-${t.id}</td><td class="cu">${esc(t.title)}<div><span class="chb chb-Task">Task</span></div></td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td class="n">${t.collect && t.collect !== 'none' ? '<b>' + (t.collect_amount ? rs(t.collect_amount) : t.collect) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td>${mvc(r)}</tr>`; };
   const rtable = L => L.length ? `<div class="rtw"><table class="rtbl"><thead><tr><th></th><th>No.</th><th>Customer / task</th><th></th><th>Area</th><th>Collect</th><th>Status</th><th>From</th>${isAdmin() ? '<th></th>' : ''}</tr></thead><tbody>${L.map(trow).join('')}</tbody></table></div>` : '<div class="empty">Nothing here</div>';
   const row = r => {
     const b = SLB[r.st];
@@ -1452,7 +1452,7 @@ document.addEventListener('click', async e => {
     else await openViewer(vw.dataset.view);
     return; }
   const cv = e.target.closest('a[data-cvia]'); if (cv) { const [id, via] = cv.dataset.cvia.split(':'); cvia[id] = via; return; }
-  const t = e.target.closest('button, tr[data-rday], tr[data-rmch], [data-open]'); if (!t) { if (e.target === sheet) close(); return; }
+  const t = e.target.closest('button, tr[data-rday], tr[data-rmch], [data-open], tr[data-tinfo]'); if (!t) { if (e.target === sheet) close(); return; }
   const d = t.dataset;
   if (d.sec) { if (d.sec !== sec) history.pushState({ m: 'sec', sec: d.sec }, ''); sec = d.sec; render(); }
   else if (d.tab) { tab = d.tab; render(); }
@@ -1640,6 +1640,12 @@ document.addEventListener('click', async e => {
     const r = await sb.rpc('add_voice', { p_order: id, p_path: vc[0] || null, p_note: txt || 'Rider note' }); if (r.error) return toast(r.error.message);
     toast('Note saved'); close(); }
   else if (d.rrepcopy !== undefined) { try { await navigator.clipboard.writeText(rrepText); toast('Day report copied'); } catch { open(`<h3>Day report</h3><textarea class="cpta" rows="16">${esc(rrepText)}</textarea>${back}`); } }
+  else if (d.tinfo) { const t = findT(d.tinfo); if (!t) return;
+    const row = (k, v) => v ? `<div class="pbr"><span>${k}</span><b style="text-align:right;white-space:normal">${v}</b></div>` : '';
+    open(`<h3>${esc(t.title)}</h3><span class="src src-t">Task T-${t.id}</span>
+      <div class="pbox">${row('Type', TK[t.kind])}${row('Pick from', esc(t.pick_from || ''))}${row('Take to', esc(t.drop_to || ''))}${row('Phone', t.phone ? `<a href="tel:${esc(t.phone)}">${esc(t.phone)}</a>` : '')}${row('Collect', t.collect && t.collect !== 'none' ? (t.collect_amount ? rs(t.collect_amount) : t.collect) : '')}${row('Day', t.due_day ? new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' }) : '')}${row('Status', { open: 'To take', onroute: 'With rider', done: 'Done', failed: 'Not done', cancelled: 'Cancelled' }[t.status])}</div>
+      ${t.details ? `<p style="white-space:pre-wrap;font-size:16px">📝 ${esc(t.details)}</p>` : ''}${t.attach_path ? img(t.attach_path) : ''}
+      <div class="foot"><button class="btn ghost wide" data-close>Close</button></div>`); }
   else if (d.addtround) { t.disabled = true; await rpc('add_task_to_round', { p_task: Number(d.addtround) }, 'Added to this round'); }
   else if (d.mvday || d.mvtask) { const tm = new Date(Date.now() + 864e5 + 5 * 36e5).toISOString().slice(0, 10), nm = d.mvday ? (o => shortNo(o) + ' · ' + esc(o.customer))(find(d.mvday)) : esc(findT(d.mvtask).title);
     open(`<h3>Move to another day</h3><p class="meta">${nm}</p><label class="field">Day<input type="date" id="mvd" value="${tm}" min="${todayPK()}"></label><label class="field">Why? (optional)<input type="text" id="mvn" placeholder="e.g. customer asked for tomorrow"></label>

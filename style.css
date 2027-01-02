@@ -704,3 +704,13 @@ img.thumb,video.thumb{cursor:zoom-in}
 .rday>li.rnd.wsb{background:#f8fafc;border-color:#cbd5e1}
 .eround.ready{background:#f0f9ff;border-color:#bae6fd}
 .rmyday{margin:8px 0 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px}.rmyday>summary{cursor:pointer;font-weight:600;padding:6px 0}
+
+.rtbl .cu{white-space:normal!important;max-width:170px!important;min-width:110px;overflow:visible!important;text-overflow:clip!important;line-height:1.25}
+.rtbl .ar{white-space:normal;min-width:90px}
+
+.chb{display:inline-block;padding:3px 8px;border-radius:6px;font:700 12px Outfit,sans-serif;color:#fff;white-space:nowrap}
+.chb-PCS{background:#2563eb}.chb-RB{background:#0f172a}.chb-Client{background:#7c3aed}.chb-Candle{background:#db2777}.chb-Daraz{background:#f85606}.chb-Task{background:#0d9488}.chb-Soyhouse{background:#8a5a00}
+.rtbl tr.ch-PCS{--zb:#2563eb;background:#eff6ff}.rtbl tr.ch-RB{--zb:#0f172a;background:#f1f5f9}.rtbl tr.ch-Client{--zb:#7c3aed;background:#f5f3ff}
+.rtbl tr.ch-Candle{--zb:#db2777;background:#fdf2f8}.rtbl tr.ch-Daraz{--zb:#f85606;background:#fff7ed}.rtbl tr.ch-Task{--zb:#0d9488;background:#f0fdfa}
+.rtbl .cu .chb{margin-top:3px;font-size:11px;padding:2px 6px}
+.rtbl .ar{min-width:170px}
