@@ -64,7 +64,7 @@ function trackLine(o) {
 const esc0 = v => String(v);
 // Latest-status message for the customer (copy → paste in their chat). No customer name, no KI.
 function custMsg(o) {
-  const C = '*PAKISTAN CANDLE SUPPLIES*', R = { leopards: 'Leopards Courier', postex: 'PostEx', local: 'courier' }, tk = tkNo(o);
+  const C = o.channel === 'PCS' ? '*PAKISTAN CANDLE SUPPLIES* · ' : '', R = { leopards: 'Leopards Courier', postex: 'PostEx', local: 'courier' }, tk = tkNo(o);
   let en, ur;
   if (o.stage === 'cancelled') { en = 'Your order has been cancelled.'; ur = 'Aapka order cancel kar diya gaya hai.'; }
   else if (o.stage === 'returned') { en = 'Your parcel has come back to us. Please reply here so we can arrange delivery again.'; ur = 'Aapka parcel hamein wapas mil gaya hai. Dobara delivery ke liye yahan reply kar dein.'; }
@@ -82,7 +82,7 @@ function custMsg(o) {
   else if (['packed', 'ready'].includes(o.stage)) { en = 'Your order is packed and will be dispatched soon.'; ur = 'Aapka order pack ho gaya hai aur jald rawana kar diya jayega.'; }
   else if (o.stock_status === 'short') { en = 'Your order is being prepared. One item is being arranged; we will update you as soon as it is dispatched.'; ur = 'Aapka order tayyar ho raha hai. Ek item ka intezam ho raha hai; rawana hote hi hum aapko update denge.'; }
   else { en = 'We have received your order and it is being prepared.'; ur = 'Aapka order hamein mil gaya hai aur tayyar ho raha hai.'; }
-  return `${C} · Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}`;
+  return `${C}Order ${o.code}\n\n${en}\n\n________________________________\n\n${ur}`;
 }
 
 let rplan = null; // rider's round plan: { ids: [order ids in the order he will go], tids: [task ids] }
@@ -452,8 +452,8 @@ function riderDayReport(L, rounds, inL, outL, isT) {
 }
 
 // Rider day — one simple timeline, round by round (admin)
-function renderRiderToday() {
-  const L = rlog, isT = rday === todayPK();
+function renderRiderToday(compact = false) {
+  const L = rlog, isT = compact || rday === todayPK();
   const nav = `<div class="rdnav"><button class="btn ghost" data-rdgo="-1">‹ Previous day</button><b>${dayLabel(rday)}</b>${isT ? '<span></span>' : `<button class="btn ghost" data-rdgo="1">Next day ›</button>`}</div>`;
   const okK = ['delivered', 'handed', 'task_done'], badK = ['failed', 'task_failed'];
   const inL = L.find(l => l.kind === 'arrived'), outL = [...L].reverse().find(l => l.kind === 'out');
@@ -470,7 +470,12 @@ function renderRiderToday() {
   const pt = (t, ico, txt, cls = '', x = '') => `<li class="${cls}"><span class="rtt">${t}</span><span class="rti">${ico}</span><div>${txt}${x}</div></li>`;
   let items = '';
   if (inL) items += pt(hm(inL.created_at), '🟢', '<b>In</b> · reached workshop');
+  const wsb = (from, to, nxt, lab) => { const mins = Math.max(0, Math.round((ts(to || new Date().toISOString()) - ts(from)) / 6e4));
+    const did = nxt ? [(nxt.wait_reason || '').replace(/ ?·? ?🎤 voice note/, ''), ''].filter(Boolean).join('') : '';
+    return `<li class="rnd wsb"><div class="rndh"><b>🏠 ${lab}</b><span class="meta">${hm(from)} – ${to ? hm(to) : '<b style="color:#b45309">now</b>'} · ${fmtM(mins)}</span></div>${did ? `<div class="meta">What he did: ${esc(did)}</div>` : ''}${nxt?.audio_path ? `<div class="avc">🎤 ${aud(nxt.audio_path)}</div>` : ''}</li>`; };
   rounds.forEach((r, i) => {
+    const wsFrom = i === 0 ? (inL ? inL.created_at : null) : rounds[i - 1].end?.created_at;
+    if (wsFrom) items += wsb(wsFrom, r.s.created_at, r.s, i === 0 ? 'At workshop before Round 1' : `At workshop after Round ${i}`);
     const last = r.stops.length ? r.stops[r.stops.length - 1] : null;
     const open = !r.end && i === rounds.length - 1;
     const pend = open ? left.filter(o => !r.stops.some(l => l.ref === 'O:' + o.id)) : [];
@@ -483,7 +488,10 @@ function renderRiderToday() {
       <ol class="rstops">${st || '<li class="pend"><div class="meta">No stops yet</div></li>'}</ol>${r.s.photo_path ? `<details><summary class="meta">Parcels photo</summary>${img(r.s.photo_path)}</details>` : ''}</li>`;
   });
   loose.forEach(l => { const good = okK.includes(l.kind); items += pt(hm(l.created_at), good ? '✅' : '❌', `${nm(l)}<div class="${good ? 'okt' : 'badt'}">${LOGK[l.kind]} <span class="meta">· without a round</span></div>`); });
+  { const lr = rounds[rounds.length - 1], from = lr ? lr.end?.created_at : (inL ? inL.created_at : null);
+    if (from && (outL || isT)) items += wsb(from, outL ? outL.created_at : null, null, lr ? `At workshop after Round ${rounds.length}` : 'At workshop'); }
   if (outL) items += pt(hm(outL.created_at), '🔴', '<b>Out</b> · duty finished');
+  if (compact) return items ? `<ul class="rday">${items}</ul>` : '<p class="meta">Nothing yet today.</p>';
   return `${nav}
   <div class="rsum"><div><b>${inL ? hm(inL.created_at) : '—'}</b><span>In</span></div><div><b>${rounds.length}</b><span>Rounds</span></div><div><b>${nOk}${nBad ? ` <i>/ ${nBad}✗</i>` : ''}</b><span>Delivered</span></div><div><b>${rs(cd.closing)}</b><span>Cash with rider</span></div></div>
   ${(() => { const R = riderDayReport(L, rounds, inL, outL, isT); return R ? `<div class="rrep">${[['🏠 At workshop', R.ws], ['🛵 On rounds', R.road], ['📦 Going to deliveries', R.go], ['↩ Coming back', R.back], ['⏳ Waited before rounds', R.wait]].map(([k, v]) => `<div><span>${k}</span><b>${v == null ? '—' : fmtM(v)}</b></div>`).join('')}</div><button class="btn ghost sm" data-rrepcopy style="margin:-4px 0 12px">📋 Copy day report</button>` : ''; })()}
@@ -654,7 +662,7 @@ function renderRiderEasy() {
   const SLB = { take: ['rd', 'To take'], with: ['wy', 'With me'], done: ['dv', 'Done'], fail: ['hd', 'Not done'], coming: ['w', 'Being packed'], later: ['w', 'Later day'] };
   const from = r => r.t === 't' ? '<span class="src src-t">Task</span>' : fromTag(r.o);
   const act = r => {
-    if (isAdmin()) return ['take', 'with', 'fail', 'coming', 'later'].includes(r.st) ? `<button class="btn ghost sm" ${r.t === 'o' ? `data-mvday="${r.o.id}"` : `data-mvtask="${r.k.id}"`}>📅 Move to another day</button>` : '';
+    if (isAdmin()) return '';
     if (r.st === 'take' && !open) { const on = picked(r), n = on && r.t === 'o' ? rplan.ids.indexOf(r.o.id) + 1 : ''; return `<button class="btn ${on ? 'sky' : 'ghost'} sm" ${r.t === 'o' ? `data-etake="${r.o.id}"` : `data-etaket="${r.k.id}"`}>${on ? '✓ Taking' + (n ? ' · stop ' + n : '') : '＋ Take'}</button>`; }
     if (r.st === 'take' && open && r.t === 'o') return `<button class="btn ghost sm" data-addround="${r.o.id}">＋ Add to round</button>`;
     if (r.st === 'take' && open && r.t === 't') return `<button class="btn ghost sm" data-addtround="${r.k.id}">＋ Add to round</button>`;
@@ -668,12 +676,13 @@ function renderRiderEasy() {
     if (r.t === 't' && r.st === 'with' && !isAdmin()) return `${r.k.phone ? `<a class="ib" href="tel:${esc(r.k.phone)}">📞</a>` : ''}<button class="ib ok" data-tdone="${r.k.id}">✓</button><button class="ib no" data-tfail="${r.k.id}">✗</button>`;
     return act(r).replace(/btn (sky|ghost) sm/g, 'tb $1').replace('📅 Move to another day', '📅 Move');
   };
+  const mvc = r => isAdmin() ? `<td>${['take', 'with', 'fail', 'coming', 'later'].includes(r.st) ? `<button class="linkb meta" ${r.t === 'o' ? `data-mvday="${r.o.id}"` : `data-mvtask="${r.k.id}"`}>📅 Move</button>` : ''}</td>` : '';
   const trow = r => { const b = SLB[r.st];
     if (r.t === 'o') { const o = r.o;
-      return `<tr class="${zoneCls(o)}${picked(r) ? ' pk' : ''}" data-open="${o.id}"><td class="rn0">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}</td><td class="no">${shortNo(o)}${o.urgent ? ' <span class="udot">●</span>' : ''}${o.instructions ? ' 📝' : ''}</td><td class="cu">${esc(o.customer)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${o.area ? esc(o.area) : '<span class="meta">—</span>'}</td><td class="n">${o.cod ? '<b>' + rs(dueAmt(o)) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td></tr>`; }
+      return `<tr class="${zoneCls(o)}${picked(r) ? ' pk' : ''}" data-open="${o.id}"><td class="rn0">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}</td><td class="no">${shortNo(o)}${o.urgent ? ' <span class="udot">●</span>' : ''}${o.instructions ? ' 📝' : ''}</td><td class="cu">${esc(o.customer)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${o.area ? esc(o.area) : '<span class="meta">—</span>'}</td><td class="n">${o.cod ? '<b>' + rs(dueAmt(o)) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td>${mvc(r)}</tr>`; }
     const t = r.k;
-    return `<tr class="z-task${picked(r) ? ' pk' : ''}"><td></td><td class="no">T-${t.id}</td><td class="cu">${esc(t.title)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td class="n">${t.collect && t.collect !== 'none' ? '<b>' + (t.collect_amount ? rs(t.collect_amount) : t.collect) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td></tr>`; };
-  const rtable = L => L.length ? `<div class="rtw"><table class="rtbl"><thead><tr><th></th><th>No.</th><th>Customer / task</th><th></th><th>Area</th><th>Collect</th><th>Status</th><th>From</th></tr></thead><tbody>${L.map(trow).join('')}</tbody></table></div>` : '<div class="empty">Nothing here</div>';
+    return `<tr class="z-task${picked(r) ? ' pk' : ''}"><td></td><td class="no">T-${t.id}</td><td class="cu">${esc(t.title)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td class="n">${t.collect && t.collect !== 'none' ? '<b>' + (t.collect_amount ? rs(t.collect_amount) : t.collect) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td>${mvc(r)}</tr>`; };
+  const rtable = L => L.length ? `<div class="rtw"><table class="rtbl"><thead><tr><th></th><th>No.</th><th>Customer / task</th><th></th><th>Area</th><th>Collect</th><th>Status</th><th>From</th>${isAdmin() ? '<th></th>' : ''}</tr></thead><tbody>${L.map(trow).join('')}</tbody></table></div>` : '<div class="empty">Nothing here</div>';
   const row = r => {
     const b = SLB[r.st];
     if (r.t === 'o') { const o = r.o;
@@ -692,7 +701,9 @@ function renderRiderEasy() {
   const roundBar = open ? `<div class="eround"><b>🛵 Round ${open.trip} on the road</b><span class="meta">left ${hm(open.created_at)}</span><span class="sp"></span>${isAdmin() ? '' : '<button class="btn sm" data-endroute>Back at workshop</button>'}</div>` : '';
   const startBar = !isAdmin() && !open && nPick ? `<div class="estart"><button class="btn ghost sm" data-planx>Clear</button><button class="btn sky" data-startgo>Start round ${tripNo} · ${rplan.ids.length} parcel${rplan.ids.length === 1 ? '' : 's'}${rplan.tids.length ? ' + ' + rplan.tids.length + ' task' + (rplan.tids.length === 1 ? '' : 's') : ''}</button></div>` : '';
   const later = rows.filter(r => r.st === 'later');
-  return `${timeLine}${roundBar}
+  const roundCard = !isAdmin() && !open && isIn && !isOut ? `<div class="eround ready"><b>🛵 Round ${tripNo}</b><span class="meta">${nPick ? `${nPick} chosen` : 'Tap ＋ Take on the parcels below'}</span><span class="sp"></span>${nPick ? '<button class="btn sky sm" data-startgo>Start round</button>' : ''}</div>` : '';
+  return `${timeLine}${roundBar}${roundCard}
+  <details class="rmyday"${rlog.some(l => l.kind === 'start_route') ? ' open' : ''}><summary>🕑 ${isAdmin() ? "Sohaib's day" : 'My day'} · ${rlog.filter(l => l.kind === 'start_route').length} round${rlog.filter(l => l.kind === 'start_route').length === 1 ? '' : 's'}</summary>${renderRiderToday(true)}</details>
   <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rtile === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rtile="${k}"><small>${nm}</small><b>${cnt(k)}</b></button>`).join('')}</div>
   <div class="zbtns"><button class="zb hidet${rhd ? ' on' : ''}" data-rhd>${rhd ? '✓ ' : ''}Hide done</button></div>
   ${!isAdmin() && !open && cnt('take') ? `<p class="sub" style="margin:2px 0 8px">Tap <b>＋ Take</b> on what you are taking, in the order you will go. Then <b>Start round</b>.</p>` : ''}
@@ -1045,7 +1056,7 @@ function renderOrders() {
   const tst = t => t.status === 'onroute' ? '<span class="b wy">With rider</span>' : '<span class="b rd">To take</span>';
   const tdate = t => t.due_day ? (t.due_day === todayPK() ? 'Today' : new Date(t.due_day + 'T12:00:00').toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })) : '';
   const tcol = t => t.collect && t.collect !== 'none' ? (t.collect_amount ? rs(t.collect_amount) : t.collect) : '—';
-  const taskTr = t => `<tr class="z-task"><td><span class="co cof co-Task">Rider task</span></td><td class="no">T-${t.id}</td><td class="meta">${tdate(t)}</td><td class="cu"><b>${esc(t.title)}</b>${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}</td><td class="n">${tcol(t)}</td><td>${TK[t.kind] || ''}</td><td class="grow">${tst(t)} <button class="linkb" data-mvtask="${t.id}">📅 Move day</button></td><td class="meta">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td><span class="b m">🛵 Rider</span></td><td></td></tr>`;
+  const taskTr = t => `<tr class="z-task"><td><span class="co cof co-Task">Rider task</span></td><td class="no">T-${t.id}</td><td class="meta">${tdate(t)}</td><td class="cu"><b>${esc(t.title)}</b>${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}</td><td class="n">${tcol(t)}</td><td>${TK[t.kind] || ''}</td><td class="grow">${tst(t)}</td><td class="meta">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td><span class="b m">🛵 Rider</span></td><td><button class="linkb meta" data-mvtask="${t.id}">📅 Move</button></td></tr>`;
   const taskCardM = t => `<div class="omc z-task"><div class="omc-1"><b>T-${t.id}</b><span class="co cof co-Task">Rider task</span><span class="sp"></span><b>${tcol(t)}</b></div><div class="omc-2"><b>${esc(t.title)}</b></div><div class="omc-3">${TK[t.kind] || ''}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''} · ${tdate(t)}</div>${t.details ? `<div class="omc-3">📝 ${esc(t.details)}</div>` : ''}<div class="omc-4">${tst(t)}<span class="sp"></span><button class="linkb" data-mvtask="${t.id}">📅 Move day</button></div></div>`;
   return `<div class="ohead"><h2>Orders</h2><span class="sp"></span><button class="btn ghost" data-holdr>Hold reasons</button><button class="btn sky" data-add>+ New order</button></div>
   <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show handed over' : '✓ Hide handed over'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
@@ -1296,7 +1307,6 @@ async function detail(o) {
   ${RIDER_RT.includes(o.route) && ['dispatched', 'delivered'].includes(o.stage) ? `<div class="mks" style="margin:-4px 0 8px">${marks(o)}</div>` : ''}
   <div class="row"><span class="pill">${CH[o.channel] || o.channel}</span>${o.urgent ? '<span class="pill urg">URGENT</span>' : ''}${track(o)}${isAdmin() ? `<span class="sp amt">${amt(o)}</span>` : ''}</div>
   ${isAdmin() ? priceBox(o) : ''}
-  ${isAdmin() && RIDER_RT.includes(o.route) && !['delivered', 'cancelled', 'returned'].includes(o.stage) ? `<div class="row" style="margin:6px 0">${o.deliver_on && o.deliver_on > todayPK() ? `<span class="pill st">📅 Delivery on ${new Date(o.deliver_on + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' })}</span>` : ''}<span class="sp"></span><button class="btn ghost sm" data-mvday="${o.id}">📅 Move to another day</button></div>` : ''}
   <p class="meta" style="margin:8px 0 0">${isAdmin() ? (o.cod ? 'COD' : 'Online') + ' · ' : ''}${esc(o.city)}${o.phone ? ' · <a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a>' : ''}${o.address ? '<br>' + esc(o.address) : ''}<br><span style="white-space:pre-line">${esc(o.items)}</span>
   ${o.route ? `<br>Route: ${RT[o.route]}${o.courier_service ? ' · ' + esc(o.courier_service) : ''}${o.courier_discount ? ' · discounted' : ''}${isAdmin() && o.tracking ? ' · Tracking: ' + esc(o.tracking) : ''}${isAdmin() && o.ship_charge ? ' · charges ' + rs(o.ship_charge) : ''}` : ''}
   ${o.pay_method && isAdmin() ? `<br>Payment on delivery: ${PAY[o.pay_method]}${o.collected ? ' ' + rs(o.collected) : ''}` : ''}</p>
@@ -1308,6 +1318,7 @@ async function detail(o) {
   ${o.slip_path ? `<p class="meta">Booking slip:</p>${img(o.slip_path)}` : ''}
   ${isAdmin() ? `<div class="cmsg"><div class="row"><b>💬 Customer update</b><span class="sp"></span><button class="btn sky sm" data-cmsg="${o.id}">Copy</button>${o.phone && o.channel !== 'Daraz' ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${waNum(o.phone)}?text=${encodeURIComponent(custMsg(o))}">WhatsApp</a>` : ''}</div><pre>${esc(custMsg(o))}</pre></div>` : ''}
   <ul class="tl">${(ev || []).map(e => `<li class="${e.kind === 'block' || e.stage === 'returned' ? 'hot' : ''}"><b>${label(e)}</b> · ${who(e.actor_name)} · ${clock(e.created_at)}${e.note && ['stage', 'route', 'msg'].includes(e.kind) ? `<div class="meta">${esc(e.note)}</div>` : ''}${e.photo_path ? img(e.photo_path) : ''}${e.audio_path ? aud(e.audio_path) : ''}</li>`).join('')}</ul>
+  ${isAdmin() && RIDER_RT.includes(o.route) && !['delivered', 'cancelled', 'returned'].includes(o.stage) ? `<div class="row" style="margin:6px 0">${o.deliver_on && o.deliver_on > todayPK() ? `<span class="pill st">📅 Delivery on ${new Date(o.deliver_on + 'T12:00:00').toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' })}</span>` : ''}<span class="sp"></span><button class="btn ghost sm" data-mvday="${o.id}">📅 Move to another day</button></div>` : ''}
   <div class="acts">${a.join('')}</div><div class="foot"><button class="btn ghost wide" data-close>Close</button></div>`);
 }
 function routeSheet(o) {
