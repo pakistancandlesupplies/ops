@@ -714,3 +714,10 @@ img.thumb,video.thumb{cursor:zoom-in}
 .rtbl tr.ch-Candle{--zb:#db2777;background:#fdf2f8}.rtbl tr.ch-Daraz{--zb:#f85606;background:#fff7ed}.rtbl tr.ch-Task{--zb:#0d9488;background:#f0fdfa}
 .rtbl .cu .chb{margin-top:3px;font-size:11px;padding:2px 6px}
 .rtbl .ar{min-width:170px}
+
+/* Pickup shade: green */
+.otbl tr.z-pick td{background:#dcfce7}.otbl tr.z-pick td:first-child{box-shadow:inset 6px 0 #16a34a}
+.olegend.zl i.z-pick{background:#dcfce7;border:3px solid #16a34a}
+.mrow.z-pick{background:#dcfce7;box-shadow:inset 5px 0 #16a34a}.omc.z-pick{background:#dcfce7;box-shadow:inset 5px 0 #16a34a}
+.tlc.z-pick{background:#dcfce7;border-left-color:#16a34a}.jc.z-pick{background:#f0fdf4;border-left-color:#16a34a}.jsheet.z-pick{background:#f0fdf4}
+.tltbl tr.z-pick,.tlc.z-pick{--zb:#dcfce7}.rcard.z-pick{border-left-color:#16a34a}

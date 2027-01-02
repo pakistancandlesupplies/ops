@@ -534,8 +534,8 @@ function wrow(o, btn) {
 function renderPacking(admin = false) {
   const live = o => !['delivered', 'returned', 'cancelled'].includes(o.stage);
   const KHI = o => /karachi|\bkhi\b|کراچی/i.test(o.city || '');
-  const ZN = [['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']];
-  const inZone = (o, z) => z === 'all' || (z === 'khi' ? (KHI(o) || o.channel === 'Daraz') : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
+  const ZN = [['all', 'All'], ['khi', 'Karachi'], ['pickup', 'Pickup'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']];
+  const inZone = (o, z) => z === 'all' || (z === 'khi' ? (KHI(o) || o.channel === 'Daraz') && o.route !== 'pickup' : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
   const allOpen = orders.filter(o => live(o) && o.stage !== 'dispatched' && o.channel !== 'Candle');
   const open_ = allOpen.filter(o => inZone(o, wzone));
   const stepOf = o => o.blocked ? 'hold' : ONEXT(o) === 2 && o.stock_status === 'short' ? 'wait' : ({ 1: 'print', 2: 'stock', 3: 'qci', 4: 'qcm', 5: 'pack', 6: 'label', 7: 'ship' })[ONEXT(o)];
@@ -573,14 +573,14 @@ function renderPacking(admin = false) {
   <div class="otiles wt">${TL.map(([k, n]) => `<button class="tile${wtab === k ? ' on' : ''}${k === 'hold' || k === 'wait' ? ' warm' : ''}${k === 'route' || k === 'done' ? ' outt' : ''}${!cnt(k) && k !== 'all' ? ' zero' : ''}" data-wtab="${k}"><small>${n}</small><b>${cnt(k)}</b></button>`).join('')}</div>
   ${lf.length ? `<div class="lfbar"><b>Label files to print:</b> ${lf.map(x => `<span class="lf">${esc(x.title)} <a class="btn ghost sm" data-href="${esc(x.path)}" target="_blank" rel="noopener">Open</a> <button class="btn sky sm" data-printed="${x.id}">Printed</button></span>`).join('')}</div>` : ''}
   <div class="zbtns">${ZN.map(([k, n]) => `<button class="zb zb-${k}${wzone === k ? ' on' : ''}" data-wzone="${k}">${n} <b>${allOpen.filter(o => inZone(o, k)).length}</b></button>`).join('')}</div>
-  <div class="olegend zl" style="margin:6px 0"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside · COD <i class="z-onl"></i>Outside · Online</div>
+  <div class="olegend zl" style="margin:6px 0"><i class="z-khi"></i>Karachi <i class="z-pick"></i>Pickup <i class="z-cod"></i>Outside · COD <i class="z-onl"></i>Outside · Online</div>
   <div class="otw wdesk"><table class="otbl wtbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th>Medium</th><th>Items</th><th>Status</th><th>Do this</th></tr></thead>
-  <tbody>${list.map(o => `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
+  <tbody>${list.map(o => `<tr data-open="${o.id}" class="${o.route === 'pickup' ? 'z-pick' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
     <td class="cu">${esc(o.customer)}<span class="mute"> · ${esc(o.city || '')}</span>${note(o)}</td>
     <td>${o.route ? `<span class="b m">${RTI[o.route] || RT[o.route]}</span>` : '<span class="mute">—</span>'}</td><td class="n">${nIt(o) || ''}</td><td class="grow"><div class="stw">${stepper(o)}</div></td>
     <td class="wact">${act(o)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Nothing here right now</td></tr>'}</tbody></table></div>
   <div class="mlist">${list.map(o => { const k = stepOf(o), sn = (TL.find(t => t[0] === k) || [, ''])[1];
-    return `<div class="mrow ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}">
+    return `<div class="mrow ${o.route === 'pickup' ? 'z-pick' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}${flashId === o.id ? ' flash' : ''}">
       <button class="mr-i" data-open="${o.id}"><span class="mr-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="mr-c">${esc(o.customer)}</span></span>
       <span class="mr-2"><span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span> ${esc(o.city || '')}${o.route ? ' · ' + (RTI[o.route] || RT[o.route]) : ''} · ${nIt(o)} items</span>
       ${k === 'hold' || k === 'wait' || outTab ? '' : `<span class="mr-s ${late(o) ? 'late' : ''}">${esc(sn)}${late(o) ? ' · late' : ''}</span>`}${note(o)}</button>
@@ -976,7 +976,7 @@ function renderPetty(embed = false) {
 // ---------- Raheel Bhai (owner) home: mobile first ----------
 const needTk = o => !o.tracking && ['postex', 'leopards', 'local'].includes(o.route) && ['dispatched', 'delivered', 'returned'].includes(o.stage);
 const KHIc = o => /karachi|\bkhi\b|کراچی/i.test(o.city || '');
-const inZn = (o, z) => z === 'all' || (z === 'khi' ? (KHIc(o) || o.channel === 'Daraz') : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
+const inZn = (o, z) => z === 'all' || (z === 'khi' ? (KHIc(o) || o.channel === 'Daraz') && o.route !== 'pickup' : z === 'daraz' ? o.channel === 'Daraz' : o.route === z);
 const isKhi = o => RIDER_RT.includes(o.route) || o.route === 'pickup' || (!o.route && /karachi|khi/i.test(o.city || ''));
 const STEPS = [['work', 'Workshop', o => ['new', 'printed', 'packed'].includes(o.stage)], ['ready', 'Ready', o => o.stage === 'ready'],
   ['way', 'Handed over', o => o.stage === 'dispatched'], ['done', 'Delivered', o => o.stage === 'delivered' && Date.now() - ts(o.delivered_at || o.stage_at) < 7 * 864e5]];
@@ -1073,15 +1073,15 @@ function renderOrders() {
   const taskTr = t => `<tr class="z-task"><td><span class="co cof co-Task">Rider task</span></td><td class="no">T-${t.id}</td><td class="meta">${tdate(t)}</td><td class="cu"><b>${esc(t.title)}</b>${t.details ? `<div class="meta">${esc(t.details)}</div>` : ''}</td><td class="n">${tcol(t)}</td><td>${TK[t.kind] || ''}</td><td class="grow">${tst(t)}</td><td class="meta">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td><span class="b m">🛵 Rider</span></td><td><button class="linkb meta" data-mvtask="${t.id}">📅 Move</button></td></tr>`;
   const taskCardM = t => `<div class="omc z-task"><div class="omc-1"><b>T-${t.id}</b><span class="co cof co-Task">Rider task</span><span class="sp"></span><b>${tcol(t)}</b></div><div class="omc-2"><b>${esc(t.title)}</b></div><div class="omc-3">${TK[t.kind] || ''}${t.pick_from || t.drop_to ? ' · ' + esc(t.pick_from || '…') + ' → ' + esc(t.drop_to || '…') : ''} · ${tdate(t)}</div>${t.details ? `<div class="omc-3">📝 ${esc(t.details)}</div>` : ''}<div class="omc-4">${tst(t)}<span class="sp"></span><button class="linkb" data-mvtask="${t.id}">📅 Move day</button></div></div>`;
   return `<div class="ohead"><h2>Orders</h2><span class="sp"></span><button class="btn ghost" data-holdr>Hold reasons</button><button class="btn sky" data-add>+ New order</button></div>
-  <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show handed over' : '✓ Hide handed over'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
+  <div class="zbtns"><button class="zb zhide${ohide ? ' on' : ''}" data-ohide>${ohide ? '👁 Show delivered' : '✓✓ Hide delivered'}</button><button class="zb zhide${ohideR ? ' on' : ''}" data-ohider>${ohideR ? '👁 Show handed over' : '✓ Hide handed over'}</button>${[['all', 'All'], ['khi', 'Karachi'], ['pickup', 'Pickup'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ozone === k ? ' on' : ''}" data-ozone="${k}">${n} <b>${orders.filter(o => o.stage !== 'cancelled' && inZn(o, k)).length}</b></button>`).join('')}</div>
   <div class="otiles">${OTILES.map(([k, n]) => `<button class="tile${tcls[k] || ''}${otile === k ? ' on' : ''}" data-otile="${k}"><small>${n}</small><b>${orders.filter(o => inZn(o, ozone) && inTile(o, k)).length}</b></button>`).join('')}</div>
   <div class="ochips"><span>Open orders:</span>${Object.keys(RTI).map(k => { const c = live.filter(o => o.route === k).length; return c || of.rt === k ? chip('ofrt', k, RTI[k], c, of.rt === k) : ''; }).join('')}
     <i></i>${Object.keys(CHN).map(k => { const c = live.filter(o => o.channel === k).length; return c || of.ch === k ? chip('ofch', k, CHN[k], c, of.ch === k) : ''; }).join('')}${(() => { const c = tasks.filter(t => ['open', 'onroute'].includes(t.status)).length; return c || of.ch === 'Task' ? chip('ofch', 'Task', 'Rider tasks', c, of.ch === 'Task') : ''; })()}</div>
   <div class="obox">
     <div class="otools"><input type="search" id="oq" placeholder="Search order #, name, phone, city, tracking…" value="${esc(of.q)}" aria-label="Search orders">
-      ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
+      ${filt ? '<button class="btn ghost" data-oclear>Clear filters ✕</button>' : ''}<span class="olegend zl"><i class="z-khi"></i>Karachi <i class="z-pick"></i>Pickup <i class="z-cod"></i>Outside Karachi · COD <i class="z-onl"></i>Outside Karachi · Online</span><span class="olegend"><i class="ok"></i>Done <i class="c"></i>Next to do <i class="late"></i>Late <i class="hold"></i>On hold / waiting</span><span class="sp meta">${list.length} orders</span></div>
     <div class="otw odesk"><table class="otbl"><thead><tr><th>Channel</th><th>Order</th><th>Date</th><th>Customer</th><th class="n">Amount</th><th>Payment mode</th><th class="grow">Status</th><th>Tracking</th><th>Medium</th><th class="n">Items</th></tr></thead>
-    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + (o.__t ? taskTr(o.__t) : `<tr data-open="${o.id}" class="${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
+    <tbody>${rows.map((o, i) => dayRow(o, rows[i - 1], list, 10) + (o.__t ? taskTr(o.__t) : `<tr data-open="${o.id}" class="${o.route === 'pickup' ? 'z-pick' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}"><td>${tick(o)}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span></td><td class="no" title="${esc(o.code)}">${shortNo(o)}${o.urgent ? ' <span class="udot" title="Urgent">●</span>' : ''} <button class="msgb sm" data-cmsg="${o.id}" title="Copy latest update for the customer">💬</button></td><td class="mute">${when(o)}</td>
       <td class="cu" title="${esc(o.customer)} · ${esc(o.city || '')}">${esc(o.customer)} · <span class="${/karachi|\bkhi\b|کراچی/i.test(o.city || '') ? 'khi' : 'ncity'}">${esc(o.city || '')}</span></td>
       <td class="n">${listAmt(o)}</td>
       <td>${o.cod ? '<span class="b cod">COD</span>' : '<span class="b">Online</span>'}</td>
@@ -1089,7 +1089,7 @@ function renderOrders() {
       <td class="${o.tracking ? '' : 'mute'}">${o.tracking ? esc(o.tracking) : needTk(o) ? `<button class="tkadd" data-addtk="${o.id}" title="Add tracking">+ Add</button>` : '—'}</td>
       <td>${o.route ? `<span class="b m">${RTI[o.route]}</span>` : '<span class="b rt">Not set</span>'}</td><td class="n">${nItems(o) || ''}</td></tr>`)).join('') || '<tr><td colspan="10" class="empty">No orders match this filter</td></tr>'}</tbody></table></div>
     <div class="omlist">${rows.map((o, i) => { const dr = dayRow(o, rows[i - 1], list, 1); if (o.__t) return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + taskCardM(o.__t); const st = curStep(o);
-      return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + `<div class="omc ${(o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}" data-open="${o.id}">
+      return (dr ? `<div class="omsep">${dr.replace(/<\/?(tr|td)[^>]*>/g, '')}</div>` : '') + `<div class="omc ${o.route === 'pickup' ? 'z-pick' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl'}" data-open="${o.id}">
       <div class="omc-1">${tick(o)}<b>${shortNo(o)}</b>${o.urgent ? '<span class="udot mu">●</span>' : ''}<span class="co cof co-${o.channel}">${CHF[o.channel] || esc(o.channel)}</span><span class="sp"></span><b>${Number(o.amount) > 0 ? rs(o.cod ? dueAmt(o) : o.amount) : '—'}</b></div>
       <div class="omc-2">${esc(o.customer)} · ${esc(o.city || '')}</div>
       <div class="omc-3">${o.route ? RTI[o.route] : 'Medium not set'} · ${o.cod ? 'COD' : 'Online'} · ${nItems(o) || 0} items</div>
@@ -1151,7 +1151,7 @@ function dayRow(o, prev, all, cols) {
   return `<tr class="dsep"><td colspan="${cols}"><b>${lab}</b><span>${n} order${n > 1 ? 's' : ''}</span></td></tr>`;
 }
 // zone colour + medium label for an order (Karachi / outside COD / outside Online)
-const zoneCls = o => !o ? '' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl';
+const zoneCls = o => !o ? '' : o.route === 'pickup' ? 'z-pick' : (o.channel === 'Daraz' || /karachi|\bkhi\b|کراچی/i.test(o.city || '')) ? 'z-khi' : o.cod ? 'z-cod' : 'z-onl';
 const medTag = o => o && o.route ? `<span class="b m">${RTI[o.route] || RT[o.route]}</span>` : '';
 // ---------- Timeline: everything that happened, by time ----------
 const tl = { day: null, rows: null, busy: false, q: '', z: 'all', v: 'time' };
@@ -1200,7 +1200,7 @@ function renderTimeline() {
     .filter(({ e, o }) => !q || [o?.code, o?.customer, e.actor_name, e.note].some(x => String(x || '').toLowerCase().includes(q)));
   const shift = n => { const d = new Date(tl.day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   return `<section><div class="wtop"><h2>Timeline</h2><span class="meta">Everything that happened, newest first</span></div>
-  <div class="zbtns">${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${tl.z === k ? ' on' : ''}" data-tlz="${k}">${n}</button>`).join('')}</div>
+  <div class="zbtns">${[['all', 'All'], ['khi', 'Karachi'], ['pickup', 'Pickup'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${tl.z === k ? ' on' : ''}" data-tlz="${k}">${n}</button>`).join('')}</div>
   <div class="tlbar"><button class="btn ghost sm" data-tlday="${shift(-1)}">‹ Previous day</button><input type="date" id="tlday" value="${tl.day}" max="${todayPK()}">
     ${tl.day < todayPK() ? `<button class="btn ghost sm" data-tlday="${shift(1)}">Next day ›</button><button class="btn ghost sm" data-tlday="${todayPK()}">Today</button>` : ''}
     <input id="tlq" placeholder="Filter: order, customer, person…" value="${esc(tl.q)}"><button class="btn ghost sm" data-tlday="${tl.day}">↻ Refresh</button></div>
@@ -1226,7 +1226,7 @@ function renderPhotos() {
   const rows = (ph.rows || []).map(e => ({ e, o: orders.find(o => o.id === e.order_id) })).filter(({ o }) => ph.z === 'all' || (o && inZn(o, ph.z)));
   const shift = n => { const d = new Date(ph.day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   return `<section><div class="wtop"><h2>Photos</h2><span class="meta">Every photo and video, with its order</span></div>
-  <div class="zbtns">${[['all', 'All'], ['khi', 'Karachi'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ph.z === k ? ' on' : ''}" data-phz="${k}">${n}</button>`).join('')}</div>
+  <div class="zbtns">${[['all', 'All'], ['khi', 'Karachi'], ['pickup', 'Pickup'], ['postex', 'PostEx'], ['leopards', 'Leopards'], ['daraz', 'Daraz']].map(([k, n]) => `<button class="zb zb-${k}${ph.z === k ? ' on' : ''}" data-phz="${k}">${n}</button>`).join('')}</div>
   <div class="tlbar"><button class="btn ghost sm" data-phday="${shift(-1)}">‹ Previous day</button><input type="date" id="phday" value="${ph.day}" max="${todayPK()}">
     ${ph.day < todayPK() ? `<button class="btn ghost sm" data-phday="${shift(1)}">Next day ›</button><button class="btn ghost sm" data-phday="${todayPK()}">Today</button>` : ''}<button class="btn ghost sm" data-phday="${ph.day}">↻ Refresh</button></div>
   ${ph.busy && !ph.rows ? '<div class="empty">Loading…</div>' : rows.length ? `<div class="phgrid">${rows.map(({ e, o }) => `<div class="phc">
