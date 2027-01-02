@@ -662,6 +662,18 @@ function renderRiderEasy() {
     if (r.st === 'with' && r.t === 't') return `<button class="btn sky sm" data-tdone="${r.k.id}">✓ Done</button><button class="btn hotb sm" data-tfail="${r.k.id}">✗ Not done</button>`;
     return '';
   };
+  // one line per order / task, like the Orders table
+  const tact = r => {
+    if (r.t === 'o' && r.st === 'with' && !isAdmin()) return `${r.o.phone && selfDel(r.o) ? `<a class="ib" data-cvia="${r.o.id}:whatsapp" target="_blank" rel="noopener" href="https://wa.me/${waNum(r.o.phone)}">💬</a><a class="ib" data-cvia="${r.o.id}:call" href="tel:${esc(r.o.phone)}">📞</a>` : ''}${selfDel(r.o) ? `<button class="ib ok" data-rdel="${r.o.id}">✓</button>` : `<button class="ib ok" data-rhand="${r.o.id}">✓</button>`}<button class="ib no" data-rfail="${r.o.id}">✗</button>`;
+    if (r.t === 't' && r.st === 'with' && !isAdmin()) return `${r.k.phone ? `<a class="ib" href="tel:${esc(r.k.phone)}">📞</a>` : ''}<button class="ib ok" data-tdone="${r.k.id}">✓</button><button class="ib no" data-tfail="${r.k.id}">✗</button>`;
+    return act(r).replace(/btn (sky|ghost) sm/g, 'tb $1').replace('📅 Move to another day', '📅 Move');
+  };
+  const trow = r => { const b = SLB[r.st];
+    if (r.t === 'o') { const o = r.o;
+      return `<tr class="${zoneCls(o)}${picked(r) ? ' pk' : ''}" data-open="${o.id}"><td class="rn0">${o.round_seq && r.st === 'with' ? `<span class="rnum on">${o.round_seq}</span>` : ''}</td><td class="no">${shortNo(o)}${o.urgent ? ' <span class="udot">●</span>' : ''}${o.instructions ? ' 📝' : ''}</td><td class="cu">${esc(o.customer)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${o.area ? esc(o.area) : '<span class="meta">—</span>'}</td><td class="n">${o.cod ? '<b>' + rs(dueAmt(o)) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td></tr>`; }
+    const t = r.k;
+    return `<tr class="z-task${picked(r) ? ' pk' : ''}"><td></td><td class="no">T-${t.id}</td><td class="cu">${esc(t.title)}</td><td class="ta"><div class="tad">${tact(r) || `<span class="ob ob-${b[0]}">${b[1]}</span>`}</div></td><td class="ar">${esc(t.pick_from || '')}${t.pick_from || t.drop_to ? ' → ' : ''}${esc(t.drop_to || '')}</td><td class="n">${t.collect && t.collect !== 'none' ? '<b>' + (t.collect_amount ? rs(t.collect_amount) : t.collect) + '</b>' : '<span class="meta">—</span>'}</td><td><span class="ob ob-${b[0]}">${b[1]}</span></td><td>${from(r)}</td></tr>`; };
+  const rtable = L => L.length ? `<div class="rtw"><table class="rtbl"><thead><tr><th></th><th>No.</th><th>Customer / task</th><th></th><th>Area</th><th>Collect</th><th>Status</th><th>From</th></tr></thead><tbody>${L.map(trow).join('')}</tbody></table></div>` : '<div class="empty">Nothing here</div>';
   const row = r => {
     const b = SLB[r.st];
     if (r.t === 'o') { const o = r.o;
@@ -684,8 +696,8 @@ function renderRiderEasy() {
   <div class="otiles">${T.map(([k, nm]) => `<button class="tile${rtile === k ? ' on' : ''}${k === 'fail' ? ' warm' : ''}${k === 'done' ? ' outt' : ''}" data-rtile="${k}"><small>${nm}</small><b>${cnt(k)}</b></button>`).join('')}</div>
   <div class="zbtns"><button class="zb hidet${rhd ? ' on' : ''}" data-rhd>${rhd ? '✓ ' : ''}Hide done</button></div>
   ${!isAdmin() && !open && cnt('take') ? `<p class="sub" style="margin:2px 0 8px">Tap <b>＋ Take</b> on what you are taking, in the order you will go. Then <b>Start round</b>.</p>` : ''}
-  <div class="elist">${list.map(row).join('') || '<div class="empty">Nothing here</div>'}</div>
-  ${later.length && rtile === 'all' ? `<h3 style="margin-top:16px">Coming days <span class="meta">${later.length}</span></h3><div class="elist">${later.map(row).join('')}</div>` : ''}
+  ${rtable(list)}
+  ${later.length && rtile === 'all' ? `<h3 style="margin-top:16px">Coming days <span class="meta">${later.length}</span></h3>${rtable(later)}` : ''}
   <details class="rmore"><summary>💰 My cash · ${rs(cd.closing)}</summary>${cashSummary()}
   ${isAdmin() ? '' : `<div class="acts" style="margin-bottom:10px"><button class="btn ghost" data-cash="expense">+ Expense (with slip)</button><button class="btn sky" data-cash="handover">Cash given</button><button class="btn ghost" data-cash="received">Cash received</button></div>
   <a class="btn wide wa" style="text-decoration:none;display:grid;place-items:center;margin:6px 0 12px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(cashReport())}">💬 Send today's cash report on WhatsApp</a>`}
